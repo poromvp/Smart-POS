@@ -9,7 +9,6 @@ COPY services/auth-service/pom.xml ./services/auth-service/pom.xml
 COPY services/catalog-inventory-service/pom.xml ./services/catalog-inventory-service/pom.xml
 COPY services/sales-service/pom.xml ./services/sales-service/pom.xml
 
-COPY shared/src ./shared/src
 COPY services/catalog-inventory-service/src ./services/catalog-inventory-service/src
 
 RUN mvn -f pom.xml -pl services/catalog-inventory-service -am clean package -DskipTests

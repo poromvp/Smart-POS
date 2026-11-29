@@ -10,8 +10,7 @@ COPY services/auth-service/pom.xml ./services/auth-service/pom.xml
 COPY services/catalog-inventory-service/pom.xml ./services/catalog-inventory-service/pom.xml
 COPY services/sales-service/pom.xml ./services/sales-service/pom.xml
 
-# Copy source của shared và gateway
-COPY shared/src ./shared/src
+# Copy source của gateway
 COPY gateway/src ./gateway/src
 
 RUN mvn -f pom.xml -pl gateway -am clean package -DskipTests

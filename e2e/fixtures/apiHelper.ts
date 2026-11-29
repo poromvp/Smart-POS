@@ -42,6 +42,10 @@ export interface OrderDto {
   pointsDiscountAmount: number;
   totalAmount: number;
   version?: number;
+  paidAt?: string | null;
+  cashReceived?: number | null;
+  changeAmount?: number | null;
+  transactionRef?: string | null;
   items: OrderItemDto[];
 }
 
@@ -219,4 +223,34 @@ export async function fetchCustomerTransactionsViaApi(
     `/api/sales/customers/${customerId}/transactions`,
     token
   );
+}
+
+export async function clearActiveOrdersForTables(
+  request: APIRequestContext,
+  token: string,
+  tableNumbers: number[]
+): Promise<void> {
+  const targetTables = new Set(tableNumbers.map((n) => String(n)));
+  const orders = await fetchOrdersViaApi(request, token);
+  const activeOrders = orders.filter(
+    (o) =>
+      o.tableNumber &&
+      targetTables.has(String(o.tableNumber).trim()) &&
+      o.status !== "COMPLETED" &&
+      o.status !== "CANCELLED"
+  );
+
+  for (const order of activeOrders) {
+    const res = await request.delete(
+      `${GATEWAY_URL}/api/sales/orders/${order.id}?reason=${encodeURIComponent("E2E cleanup")}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    if (!res.ok()) {
+      throw new Error(
+        `Failed to cancel active E2E order #${order.orderCode} (id=${order.id}): ${res.status()} ${await res.text()}`
+      );
+    }
+  }
 }

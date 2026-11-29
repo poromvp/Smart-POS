@@ -30,4 +30,8 @@ export class CartPage {
     const orderCodeBadge = await this.page.getByText(/Mã đơn: #ORD-/).textContent();
     return (orderCodeBadge || "").replace("Mã đơn: #", "").trim();
   }
+
+  payOnlineWithVnPayButton() {
+    return this.page.getByRole("button", { name: "Thanh toán Online qua VNPay" });
+  }
 }

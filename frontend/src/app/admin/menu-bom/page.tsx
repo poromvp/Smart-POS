@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { Suspense, useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useToast } from "@/components/ui/ToastProvider";
 import {
   UtensilsCrossed,
@@ -300,12 +301,17 @@ function BomTableEditor({
   );
 }
 
-export default function MenuBomPage() {
+function MenuBomContent() {
   const toast = useToast();
+  const searchParams = useSearchParams();
+  const productIdParam = searchParams.get("productId");
+  const initialProductId = productIdParam ? Number(productIdParam) : null;
 
   const [products, setProducts] = useState<ProductSummaryResponse[]>([]);
   const [ingredients, setIngredients] = useState<IngredientResponse[]>([]);
-  const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState<number | null>(
+    initialProductId && !Number.isNaN(initialProductId) ? initialProductId : null
+  );
 
   const [recipeData, setRecipeData] = useState<RecipeResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -326,9 +332,17 @@ export default function MenuBomPage() {
           setProducts(prods);
           setIngredients(ings);
           if (prods.length > 0) {
-            setSelectedProductId((prev) =>
-              prev && prods.some((p) => p.id === prev) ? prev : prods[0].id
-            );
+            setSelectedProductId((prev) => {
+              if (prev && prods.some((p) => p.id === prev)) return prev;
+              if (
+                initialProductId &&
+                !Number.isNaN(initialProductId) &&
+                prods.some((p) => p.id === initialProductId)
+              ) {
+                return initialProductId;
+              }
+              return prods[0].id;
+            });
           }
         }
       })
@@ -340,7 +354,7 @@ export default function MenuBomPage() {
     return () => {
       ignore = true;
     };
-  }, [toast]);
+  }, [toast, initialProductId]);
 
   // Tải công thức khi chọn món ăn (dùng cho refresh sau lưu)
   const reloadRecipe = useCallback(
@@ -684,5 +698,19 @@ export default function MenuBomPage() {
         />
       )}
     </div>
+  );
+}
+
+export default function MenuBomPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-7xl mx-auto p-8 text-center text-sm text-gray-500">
+          Đang tải trang định lượng BOM...
+        </div>
+      }
+    >
+      <MenuBomContent />
+    </Suspense>
   );
 }

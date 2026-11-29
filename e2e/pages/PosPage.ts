@@ -4,8 +4,20 @@ export class PosPage {
   constructor(readonly page: Page) {}
 
   async goto(): Promise<void> {
+    const initialOrdersPromise = this.page
+      .waitForResponse(
+        (res) => res.url().includes("/api/sales/orders") && res.request().method() === "GET",
+        { timeout: 10_000 }
+      )
+      .catch(() => null);
     await this.page.goto("/pos");
     await expect(this.page.getByText("Màn hình thu ngân (POS)")).toBeVisible();
+    await initialOrdersPromise;
+  }
+
+  async switchView(view: "tables" | "history"): Promise<void> {
+    const label = view === "tables" ? "Sơ đồ bàn" : "Lịch sử hóa đơn";
+    await this.page.locator("aside").getByRole("button", { name: new RegExp(label) }).click();
   }
 
   tableButton(tableNum: number): Locator {
@@ -79,7 +91,11 @@ export class PosPage {
   async openPaymentModal(confirmKitchenWarning = true): Promise<void> {
     await this.page.getByRole("button", { name: /^Thanh toán(\s+Bếp chưa xong)?$/ }).click();
     const warningHeading = this.page.getByText("Bếp chưa hoàn tất món ăn!");
-    if (confirmKitchenWarning && (await warningHeading.isVisible({ timeout: 1000 }).catch(() => false))) {
+    const warningVisible = await warningHeading
+      .waitFor({ state: "visible", timeout: 1500 })
+      .then(() => true)
+      .catch(() => false);
+    if (confirmKitchenWarning && warningVisible) {
       await this.page.getByRole("button", { name: "Vẫn tiếp tục thanh toán" }).click();
     }
     await expect(this.page.locator("dialog[open]")).toBeVisible();
@@ -94,10 +110,20 @@ export class PosPage {
     await modal.getByRole("button", { name: "Hoàn tất thanh toán tiền mặt" }).click();
   }
 
-  async payVietQr(): Promise<void> {
+  async payVietQr(transactionRef?: string): Promise<void> {
     const modal = this.page.locator("dialog[open]");
     await modal.getByRole("button", { name: "VietQR / Chuyển khoản", exact: true }).click();
+    await expect(modal.getByText("Nội dung CK")).toBeVisible();
+    if (transactionRef) {
+      await modal.locator("#qr-tx-ref").fill(transactionRef);
+    }
     await modal.getByRole("button", { name: "Xác nhận đã nhận chuyển khoản" }).click();
+  }
+
+  async openVnPayTab(): Promise<void> {
+    const modal = this.page.locator("dialog[open]");
+    await modal.getByRole("button", { name: "VNPay", exact: true }).click();
+    await expect(modal.getByText(/Cổng thanh toán Online VNPay/i)).toBeVisible();
   }
 
   async cancelOrder(): Promise<void> {

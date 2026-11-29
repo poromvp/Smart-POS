@@ -1,6 +1,7 @@
 import { Client } from "@stomp/stompjs";
 import { test, expect } from "../fixtures/authContexts";
 import {
+  clearActiveOrdersForTables,
   fetchInventoryTransactionsViaApi,
   fetchProductRecipeViaApi,
   loginViaGateway,
@@ -285,6 +286,7 @@ test.describe("Suite 6: Gateway Security, STOMP Auth, Concurrency & Rate Limit",
       SEED_USERS.admin.username,
       SEED_USERS.admin.password
     );
+    await clearActiveOrdersForTables(request, adminToken, [15]);
 
     // Seed an active order on Table 15 (1x Cà Phê Sữa Đá)
     const createdOrder = await postJsonEnvelope<{ id: number; orderCode: string }>(
@@ -352,6 +354,7 @@ test.describe("Suite 6: Gateway Security, STOMP Auth, Concurrency & Rate Limit",
       expect(deductTxs.length).toBe(recipe6.baseItems.length);
       expect(deductTxs.length).toBeGreaterThanOrEqual(2);
     } finally {
+      await clearActiveOrdersForTables(request, adminToken, [15]).catch(() => {});
       await ctx1.close();
       await ctx2.close();
     }

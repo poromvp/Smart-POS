@@ -8,7 +8,7 @@ export class AdminStaffPage {
     await expect(this.page.getByRole("button", { name: "Nhân sự" })).toBeVisible();
   }
 
-  async switchTab(tab: "Nhân sự" | "Vai trò & Phân quyền" | "Chi nhánh" | "Bàn & mã QR"): Promise<void> {
+  async switchTab(tab: "Nhân sự" | "Vai trò & Phân quyền"): Promise<void> {
     await this.page.getByRole("button", { name: tab, exact: true }).click();
   }
 

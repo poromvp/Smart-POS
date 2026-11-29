@@ -32,6 +32,17 @@ app:
   internal:
     secret: ${INTERNAL_SERVICE_SECRET:smartpos-internal-secret-2026}
 
+# Cấu hình Cổng thanh toán VNPay Sandbox 2.1.0
+vnpay:
+  tmn-code: ${VNPAY_TMN_CODE:}
+  hash-secret: ${VNPAY_HASH_SECRET:}
+  pay-url: ${VNPAY_PAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+  return-url: ${VNPAY_RETURN_URL:http://localhost:3000/payment/vnpay-return}
+  version: 2.1.0
+  command: pay
+  order-type: other
+  expire-minutes: 15
+
 management:
   endpoints:
     web:

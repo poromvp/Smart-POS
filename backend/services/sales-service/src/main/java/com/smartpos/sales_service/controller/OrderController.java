@@ -84,6 +84,16 @@ public class OrderController {
         return ResponseEntity.ok(ApiResponse.success(statistics, "Lấy dữ liệu thống kê thành công"));
     }
 
+    @PostMapping("/instant-checkout")
+    @RequirePermissions(anyOf = {"PAYMENT_PROCESS", "POS_ACCESS"})
+    @Operation(summary = "Tạo đơn và thanh toán ngay trong 1 transaction (chống đơn PENDING rác khi lỗi tồn kho)")
+    public ResponseEntity<ApiResponse<OrderResponse>> instantCheckout(
+            @Valid @RequestBody InstantCheckoutRequest request) {
+        OrderResponse response = orderService.createAndCheckout(request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success(response, "Tạo đơn và thanh toán thành công"));
+    }
+
     @PostMapping("/{id}/checkout")
     @RequirePermissions(anyOf = {"PAYMENT_PROCESS", "POS_ACCESS"})
     @Operation(summary = "Thanh toán đơn hàng (hỗ trợ voucher, tích điểm, trừ kho)")
@@ -102,6 +112,26 @@ public class OrderController {
             @Valid @RequestBody List<CreateOrderItemRequest> newItems) {
         OrderResponse response = orderService.addItemsToOrder(id, newItems);
         return ResponseEntity.ok(ApiResponse.success(response, "Thêm món vào đơn hàng thành công"));
+    }
+
+    @PutMapping("/{id}/items")
+    @RequirePermissions(anyOf = {"ORDER_UPDATE", "POS_ACCESS"})
+    @Operation(summary = "Đồng bộ lại toàn bộ danh sách món của đơn hàng trên POS trước khi thanh toán")
+    public ResponseEntity<ApiResponse<OrderResponse>> syncOrderItems(
+            @PathVariable Long id,
+            @Valid @RequestBody List<CreateOrderItemRequest> items) {
+        OrderResponse response = orderService.syncOrderItems(id, items);
+        return ResponseEntity.ok(ApiResponse.success(response, "Đồng bộ danh sách món thành công"));
+    }
+
+    @PostMapping("/{id}/refund")
+    @RequirePermissions(anyOf = {"ADMIN_DASHBOARD"})
+    @Operation(summary = "Hoàn tiền đơn hàng đã thanh toán (chỉ Quản trị viên)")
+    public ResponseEntity<ApiResponse<OrderResponse>> refundOrder(
+            @PathVariable Long id,
+            @Valid @RequestBody RefundOrderRequest request) {
+        OrderResponse response = orderService.refundOrder(id, request);
+        return ResponseEntity.ok(ApiResponse.success(response, "Hoàn tiền đơn hàng thành công"));
     }
 
     @PatchMapping("/{orderId}/items/{itemId}/kds-status")

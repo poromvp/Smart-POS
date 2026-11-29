@@ -16,7 +16,9 @@ const HEADER_TITLES: Record<string, string> = {
   "/admin/purchasing": "Quản lý nhập kho & nhà cung cấp",
   "/admin/promotions": "Quản lý chương trình khuyến mãi & mã giảm giá",
   "/admin/customers": "Quản lý khách hàng thân thiết & tích điểm",
-  "/admin/staff": "Quản lý nhân sự, phân quyền, bàn ăn & mã QR",
+  "/admin/staff": "Quản lý nhân sự & phân quyền",
+  "/admin/tables": "Quản lý bàn ăn & mã QR gọi món",
+  "/admin/settings": "Cấu hình tài khoản ngân hàng & thanh toán VietQR",
 };
 
 export default function AdminLayout({

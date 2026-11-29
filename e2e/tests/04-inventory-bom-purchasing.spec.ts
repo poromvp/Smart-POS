@@ -1,5 +1,6 @@
 import { test, expect } from "../fixtures/authContexts";
 import {
+  clearActiveOrdersForTables,
   fetchCustomerByPhoneViaApi,
   fetchIngredientsViaApi,
   fetchInventoryTransactionsViaApi,
@@ -27,6 +28,7 @@ test.describe("Suite 4: Inventory, 3-Layer BOM & Purchasing", () => {
       SEED_USERS.admin.username,
       SEED_USERS.admin.password
     );
+    await clearActiveOrdersForTables(request, adminToken, [19]);
 
     // Create 2 test ingredients: one sufficient (stock=10), one insufficient (stock=1, recipe needs 2)
     const okIng = await postJsonEnvelope<{ id: number; code: string; currentStock: number }>(

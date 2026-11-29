@@ -3,8 +3,10 @@ package com.smartpos.sales_service.config;
 import com.smartpos.sales_service.entity.*;
 import com.smartpos.sales_service.repository.CustomerRepository;
 import com.smartpos.sales_service.repository.OrderRepository;
+import com.smartpos.sales_service.repository.PaymentRepository;
 import com.smartpos.sales_service.repository.PointTransactionRepository;
 import com.smartpos.sales_service.repository.PromotionRepository;
+import com.smartpos.sales_service.service.PaymentSettingsService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
@@ -27,10 +29,13 @@ public class DataInitializer implements CommandLineRunner {
     private final PromotionRepository promotionRepository;
     private final OrderRepository orderRepository;
     private final PointTransactionRepository pointTransactionRepository;
+    private final PaymentRepository paymentRepository;
+    private final PaymentSettingsService paymentSettingsService;
 
     @Override
     @Transactional
     public void run(String... args) {
+        paymentSettingsService.ensureDefaultSettingsInitialized();
         initCustomers();
         initPromotions();
         initOrdersAndTransactions();
@@ -421,6 +426,23 @@ public class DataInitializer implements CommandLineRunner {
         }
 
         Order savedOrder = orderRepository.save(order);
+
+        if (paymentStatus == PaymentStatus.PAID && paymentMethod != null) {
+            paymentRepository.save(Payment.builder()
+                    .order(savedOrder)
+                    .paymentMethod(paymentMethod)
+                    .amount(totalAmount)
+                    .status(PaymentStatus.PAID)
+                    .paidAt(createdAt)
+                    .cashReceived(paymentMethod == PaymentMethod.CASH ? totalAmount : null)
+                    .changeAmount(BigDecimal.ZERO)
+                    .transactionRef(paymentMethod == PaymentMethod.VIETQR
+                            ? "VQR-" + orderCode
+                            : (paymentMethod == PaymentMethod.CREDIT_CARD ? "POS-CARD-" + savedOrder.getId() : null))
+                    .verifiedBy("System Seed")
+                    .createdAt(createdAt)
+                    .build());
+        }
 
         if (customer != null && pointsEarned > 0) {
             pointTransactionRepository.save(PointTransaction.builder()

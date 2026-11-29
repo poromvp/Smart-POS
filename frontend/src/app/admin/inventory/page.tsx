@@ -13,7 +13,6 @@ import {
   Edit2,
   Trash2,
   RefreshCw,
-  Play,
   ArrowRight,
   Truck,
   TrendingDown,
@@ -37,7 +36,6 @@ import {
   updateIngredient,
   deleteIngredient,
   toggleIngredientStatus,
-  deductInventory,
   fetchLowStockAlerts,
   fetchInventoryTransactions,
 } from "@/lib/api";
@@ -75,16 +73,8 @@ export default function InventoryPage() {
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingIngredient, setEditingIngredient] = useState<IngredientResponse | null>(null);
-
-  // Simulation Deduct Modal State
-  const [isDeductOpen, setIsDeductOpen] = useState(false);
   const [isAdjustmentOpen, setIsAdjustmentOpen] = useState(false);
   const [adjustmentIngredient, setAdjustmentIngredient] = useState<IngredientResponse | null>(null);
-  const [testOrderCode, setTestOrderCode] = useState("ORD-100001");
-  const [testProductId, setTestProductId] = useState("1");
-  const [testQty, setTestQty] = useState("1");
-  const [deductLoading, setDeductLoading] = useState(false);
-  const [deductResult, setDeductResult] = useState<string | null>(null);
 
   // Tải dữ liệu tổng hợp
   const loadData = useCallback(() => {
@@ -177,55 +167,6 @@ export default function InventoryPage() {
       );
     } catch (err: unknown) {
       toast.error("Lỗi cập nhật", err instanceof Error ? err.message : "Thao tác thất bại");
-    }
-  };
-
-  // Xử lý mô phỏng trừ kho
-  const handleRunDeductSimulation = async () => {
-    if (!testOrderCode.trim()) {
-      toast.error("Lỗi", "Vui lòng nhập mã đơn hàng");
-      return;
-    }
-    const pId = Number(testProductId);
-    const qty = Number(testQty);
-    if (!pId || !qty || qty <= 0) {
-      toast.error("Lỗi", "ID món và số lượng bán phải hợp lệ");
-      return;
-    }
-
-    try {
-      setDeductLoading(true);
-      setDeductResult(null);
-      const res = await deductInventory({
-        orderCode: testOrderCode.trim(),
-        items: [
-          {
-            productId: pId,
-            quantity: qty,
-            modifierOptionIds: [],
-          },
-        ],
-      });
-
-      if (res.deductions.length === 0) {
-        setDeductResult(`Món ID ${pId} chưa được cấu hình công thức định lượng (BOM). Không có nguyên liệu nào bị trừ.`);
-      } else {
-        const details = res.deductions
-          .map(
-            (d) =>
-              `- ${d.ingredientName}: trừ ${d.quantityDeducted} ${d.unit} (Tồn trước: ${d.stockBefore} -> Tồn sau: ${d.stockAfter})`
-          )
-          .join("\n");
-        setDeductResult(`Đã trừ kho thành công cho đơn [${res.orderCode}]:\n${details}`);
-      }
-      toast.success("Mô phỏng thành công", "Kho đã được trừ thành công theo công thức");
-      loadData();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Lỗi trừ kho";
-      setDeductResult(`TRỪ KHO THẤT BẠI:\n${msg}`);
-      toast.error("Mô phỏng thất bại", msg);
-    } finally {
-      setDeductLoading(false);
     }
   };
 
@@ -325,19 +266,6 @@ export default function InventoryPage() {
           <button
             type="button"
             onClick={() => {
-              setTestOrderCode("ORD-" + Math.floor(100000 + Math.random() * 900000).toString());
-              setDeductResult(null);
-              setIsDeductOpen(true);
-            }}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 transition shadow-xs cursor-pointer"
-          >
-            <Play className="w-3.5 h-3.5 text-orange-400" />
-            <span>Mô phỏng trừ kho</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
               setEditingIngredient(null);
               setIsModalOpen(true);
             }}
@@ -402,7 +330,7 @@ export default function InventoryPage() {
           }`}
         >
           <AlertTriangle className="w-4 h-4 text-amber-400" />
-          <span>Cảnh Báo Thiếu Hụt (Phase 4)</span>
+          <span>Cảnh Báo Thiếu Hụt</span>
           {alerts.length > 0 && (
             <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-red-500 text-white font-bold">
               {alerts.length}
@@ -965,92 +893,6 @@ export default function InventoryPage() {
         onSaveCreate={handleSaveCreate}
         onSaveUpdate={handleSaveUpdate}
       />
-
-      {/* Modal Mô Phỏng Trừ Kho */}
-      {isDeductOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl w-full max-w-lg shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-              <div className="flex items-center gap-2">
-                <Play className="w-5 h-5 text-orange-500" />
-                <h3 className="font-bold text-gray-900 text-base">Mô Phỏng Trừ Kho Tự Động (BOM)</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsDeductOpen(false)}
-                className="text-gray-400 hover:text-gray-600 text-sm font-bold"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="p-6 space-y-4">
-              <div className="text-xs text-gray-500 leading-relaxed bg-orange-50/60 p-3 rounded-xl border border-orange-100">
-                Tính năng này sẽ gọi trực tiếp endpoint <code>POST /api/inventory/deduct</code> để kiểm tra: khóa bi quan, tính toán nguyên liệu tiêu hao, trừ kho và ngăn chặn trừ trùng lặp theo mã đơn.
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Mã đơn hàng (orderCode)</label>
-                <input
-                  type="text"
-                  value={testOrderCode}
-                  onChange={(e) => setTestOrderCode(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-gray-800 outline-none focus:border-orange-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">ID Món ăn (Product ID)</label>
-                  <input
-                    type="number"
-                    value={testProductId}
-                    onChange={(e) => setTestProductId(e.target.value)}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-gray-800 outline-none focus:border-orange-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Số lượng bán</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={testQty}
-                    onChange={(e) => setTestQty(e.target.value)}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-gray-800 outline-none focus:border-orange-500"
-                  />
-                </div>
-              </div>
-
-              {deductResult && (
-                <div className="mt-3">
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Kết quả từ Backend:</label>
-                  <pre className="p-3 bg-slate-900 text-green-400 text-xs font-mono rounded-xl whitespace-pre-wrap max-h-48 overflow-y-auto">
-                    {deductResult}
-                  </pre>
-                </div>
-              )}
-
-              <div className="pt-3 flex items-center justify-end gap-2 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => setIsDeductOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-xl transition cursor-pointer"
-                >
-                  Đóng
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRunDeductSimulation}
-                  disabled={deductLoading}
-                  className="px-5 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition shadow-xs disabled:opacity-50 cursor-pointer"
-                >
-                  {deductLoading ? "Đang xử lý..." : "Bắn Request Trừ Kho"}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

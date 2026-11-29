@@ -3,6 +3,9 @@ import path from "path";
 export const BASE_URL = process.env.E2E_BASE_URL || "http://localhost:3000";
 export const GATEWAY_URL = process.env.E2E_GATEWAY_URL || "http://localhost:8088";
 export const WS_URL = process.env.E2E_WS_URL || "ws://localhost:8088/ws-pos";
+export const AUTH_URL = process.env.E2E_AUTH_URL || "http://localhost:8081";
+export const CATALOG_URL = process.env.E2E_CATALOG_URL || "http://localhost:8082";
+export const SALES_URL = process.env.E2E_SALES_URL || "http://localhost:8083";
 
 export const AUTH_DIR = path.resolve(__dirname, "..", ".auth");
 

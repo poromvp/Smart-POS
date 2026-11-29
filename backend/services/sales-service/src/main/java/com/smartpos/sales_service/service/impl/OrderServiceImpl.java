@@ -9,17 +9,21 @@ import com.smartpos.sales_service.client.dto.DeductItemRequest;
 import com.smartpos.sales_service.dto.request.CheckoutOrderRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderItemRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderRequest;
+import com.smartpos.sales_service.dto.request.InstantCheckoutRequest;
+import com.smartpos.sales_service.dto.request.RefundOrderRequest;
 import com.smartpos.sales_service.dto.request.UpdatePaymentRequest;
 import com.smartpos.sales_service.dto.response.ApiResponse;
 import com.smartpos.sales_service.dto.response.OrderItemResponse;
 import com.smartpos.sales_service.dto.response.OrderResponse;
 import com.smartpos.sales_service.dto.response.PageResponse;
+import com.smartpos.sales_service.dto.response.PaymentRecordResponse;
 import com.smartpos.sales_service.dto.response.SalesStatisticsResponse;
 import com.smartpos.sales_service.entity.*;
 import com.smartpos.sales_service.exception.BusinessException;
 import com.smartpos.sales_service.exception.ResourceNotFoundException;
 import com.smartpos.sales_service.repository.CustomerRepository;
 import com.smartpos.sales_service.repository.OrderRepository;
+import com.smartpos.sales_service.repository.PaymentRepository;
 import com.smartpos.sales_service.repository.PointTransactionRepository;
 import com.smartpos.sales_service.repository.PromotionRepository;
 import com.smartpos.sales_service.security.UserContext;
@@ -60,6 +64,7 @@ public class OrderServiceImpl implements OrderService {
     private final CustomerRepository customerRepository;
     private final PromotionRepository promotionRepository;
     private final PointTransactionRepository pointTransactionRepository;
+    private final PaymentRepository paymentRepository;
     private final InventoryClient inventoryClient;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -99,138 +104,21 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional
     public OrderResponse createOrder(CreateOrderRequest request) {
-        String orderCode = generateOrderCode();
+        Order order = buildNewOrderEntity(
+                request.getTableId(),
+                request.getTableNumber(),
+                request.getStaffId(),
+                request.getOrderType(),
+                request.getNote(),
+                request.getItems()
+        );
 
-        Long staffId = request.getStaffId();
-        if (staffId == null) {
-            UserContext ctx = UserContextHolder.getContext();
-            if (ctx != null && ctx.getUserId() != null) {
-                try {
-                    staffId = Long.parseLong(ctx.getUserId());
-                } catch (NumberFormatException ignored) {
-                }
-            }
-        }
+        BigDecimal subtotal = order.getSubtotal();
+        BigDecimal discountAmount = applyPromotionIfPresent(order, request.getPromotionCode(), subtotal, false);
 
-        Order order = Order.builder()
-                .orderCode(orderCode)
-                .tableId(request.getTableId())
-                .tableNumber(request.getTableNumber())
-                .staffId(staffId)
-                .orderType(request.getOrderType() != null ? request.getOrderType() : OrderType.DINE_IN)
-                .note(request.getNote())
-                .status(OrderStatus.PENDING)
-                .build();
+        Customer customer = resolveCustomer(request.getCustomerId(), request.getCustomerPhone(), false);
+        BigDecimal pointsDiscountAmount = applyPointsPreview(order, customer, request.getPointsToRedeem(), subtotal, discountAmount);
 
-        BigDecimal subtotal = BigDecimal.ZERO;
-
-        for (CreateOrderItemRequest itemReq : request.getItems()) {
-            BigDecimal modifierTotal = itemReq.getModifierTotal() != null ? itemReq.getModifierTotal()
-                    : BigDecimal.ZERO;
-            BigDecimal itemTotal = itemReq.getBasePrice().add(modifierTotal)
-                    .multiply(BigDecimal.valueOf(itemReq.getQuantity()));
-            subtotal = subtotal.add(itemTotal);
-
-            String toppingsStr = itemReq.getToppings() != null && !itemReq.getToppings().isEmpty()
-                    ? String.join(", ", itemReq.getToppings())
-                    : null;
-
-            Long productId = itemReq.getProductId();
-            if (productId == null && itemReq.getItemId() != null) {
-                try {
-                    productId = Long.parseLong(itemReq.getItemId());
-                } catch (NumberFormatException ignored) {
-                }
-            }
-
-            List<Long> modifierOptionIds = itemReq.getModifierOptionIds() != null
-                    ? new ArrayList<>(itemReq.getModifierOptionIds())
-                    : new ArrayList<>();
-
-            String itemIdStr = itemReq.getItemId() != null
-                    ? itemReq.getItemId()
-                    : (productId != null ? String.valueOf(productId) : null);
-
-            OrderItem orderItem = OrderItem.builder()
-                    .productId(productId)
-                    .variantId(itemReq.getVariantId())
-                    .modifierOptionIds(modifierOptionIds)
-                    .itemId(itemIdStr)
-                    .name(itemReq.getName())
-                    .quantity(itemReq.getQuantity())
-                    .unitPrice(itemReq.getBasePrice())
-                    .totalPrice(itemTotal)
-                    .modifierTotal(modifierTotal)
-                    .toppings(toppingsStr)
-                    .sweetness(itemReq.getSweetness())
-                    .note(itemReq.getNote())
-                    .kdsStatus(ItemKdsStatus.PENDING)
-                    .build();
-
-            order.addItem(orderItem);
-        }
-
-        order.setSubtotal(subtotal);
-
-        // 1. Áp dụng Khuyến mãi (Voucher)
-        BigDecimal discountAmount = BigDecimal.ZERO;
-        if (request.getPromotionCode() != null && !request.getPromotionCode().isBlank()) {
-            String code = request.getPromotionCode().trim();
-            Promotion promotion = promotionRepository.findByCodeIgnoreCase(code).orElse(null);
-            if (promotion != null && Boolean.TRUE.equals(promotion.getIsActive())) {
-                LocalDateTime now = LocalDateTime.now();
-                boolean withinDate = !now.isBefore(promotion.getStartDate()) && !now.isAfter(promotion.getEndDate());
-                boolean withinLimit = promotion.getUsageLimit() == null || promotion.getUsedCount() < promotion.getUsageLimit();
-                boolean meetMinOrder = promotion.getMinOrderAmount() == null || subtotal.compareTo(promotion.getMinOrderAmount()) >= 0;
-
-                if (withinDate && withinLimit && meetMinOrder) {
-                    BigDecimal calculated = subtotal.multiply(promotion.getDiscountPercent())
-                            .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP);
-                    if (promotion.getMaxDiscountAmount() != null && calculated.compareTo(promotion.getMaxDiscountAmount()) > 0) {
-                        calculated = promotion.getMaxDiscountAmount();
-                    }
-                    discountAmount = calculated;
-                    order.setPromotion(promotion);
-                } else {
-                    log.warn("Mã khuyến mãi {} không thỏa điều kiện áp dụng cho đơn hàng {}", code, orderCode);
-                }
-            }
-        }
-        order.setDiscountAmount(discountAmount);
-
-        // 2. Áp dụng Khách hàng thân thiết & Điểm tích lũy (Loyalty)
-        BigDecimal pointsDiscountAmount = BigDecimal.ZERO;
-        Customer customer = null;
-        if (request.getCustomerId() != null) {
-            customer = customerRepository.findById(request.getCustomerId()).orElse(null);
-        } else if (request.getCustomerPhone() != null && !request.getCustomerPhone().isBlank()) {
-            customer = customerRepository.findByPhone(request.getCustomerPhone().trim()).orElse(null);
-        }
-
-        if (customer != null) {
-            order.setCustomer(customer);
-
-            if (request.getPointsToRedeem() != null && request.getPointsToRedeem() > 0) {
-                int availablePoints = customer.getCurrentPoints() != null ? customer.getCurrentPoints() : 0;
-                int pointsToUse = Math.min(request.getPointsToRedeem(), availablePoints);
-
-                // Quy đổi: 1 điểm = 1.000 VNĐ
-                BigDecimal potentialPointsDiscount = BigDecimal.valueOf(pointsToUse).multiply(BigDecimal.valueOf(1000));
-                BigDecimal maxAllowedDiscount = subtotal.subtract(discountAmount);
-                if (maxAllowedDiscount.compareTo(BigDecimal.ZERO) < 0) {
-                    maxAllowedDiscount = BigDecimal.ZERO;
-                }
-
-                if (potentialPointsDiscount.compareTo(maxAllowedDiscount) > 0) {
-                    potentialPointsDiscount = maxAllowedDiscount;
-                }
-
-                pointsDiscountAmount = potentialPointsDiscount;
-            }
-        }
-        order.setPointsDiscountAmount(pointsDiscountAmount);
-
-        // 3. Tính tổng thanh toán: subtotal - discountAmount - pointsDiscountAmount
         BigDecimal totalAmount = subtotal.subtract(discountAmount).subtract(pointsDiscountAmount);
         if (totalAmount.compareTo(BigDecimal.ZERO) < 0) {
             totalAmount = BigDecimal.ZERO;
@@ -241,6 +129,201 @@ public class OrderServiceImpl implements OrderService {
         OrderResponse response = mapToOrderResponse(savedOrder);
         publishOrderEvent(response);
         return response;
+    }
+
+    private Order buildNewOrderEntity(Long tableId,
+                                      String tableNumber,
+                                      Long requestedStaffId,
+                                      OrderType orderType,
+                                      String note,
+                                      List<CreateOrderItemRequest> itemReqs) {
+        String orderCode = generateOrderCode();
+        Long staffId = resolveStaffId(requestedStaffId);
+
+        Order order = Order.builder()
+                .orderCode(orderCode)
+                .tableId(tableId)
+                .tableNumber(tableNumber)
+                .staffId(staffId)
+                .orderType(orderType != null ? orderType : OrderType.DINE_IN)
+                .note(note)
+                .status(OrderStatus.PENDING)
+                .build();
+
+        BigDecimal subtotal = BigDecimal.ZERO;
+        for (CreateOrderItemRequest itemReq : itemReqs) {
+            OrderItem orderItem = buildOrderItemEntity(itemReq, ItemKdsStatus.PENDING);
+            subtotal = subtotal.add(orderItem.getTotalPrice());
+            order.addItem(orderItem);
+        }
+        order.setSubtotal(subtotal);
+        return order;
+    }
+
+    private Long resolveStaffId(Long requestedStaffId) {
+        if (requestedStaffId != null) {
+            return requestedStaffId;
+        }
+        UserContext ctx = UserContextHolder.getContext();
+        if (ctx != null && ctx.getUserId() != null) {
+            try {
+                return Long.parseLong(ctx.getUserId());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return null;
+    }
+
+    private OrderItem buildOrderItemEntity(CreateOrderItemRequest itemReq, ItemKdsStatus kdsStatus) {
+        BigDecimal modifierTotal = itemReq.getModifierTotal() != null ? itemReq.getModifierTotal() : BigDecimal.ZERO;
+        BigDecimal itemTotal = itemReq.getBasePrice().add(modifierTotal)
+                .multiply(BigDecimal.valueOf(itemReq.getQuantity()));
+
+        String toppingsStr = itemReq.getToppings() != null && !itemReq.getToppings().isEmpty()
+                ? String.join(", ", itemReq.getToppings())
+                : null;
+
+        Long productId = itemReq.getProductId();
+        if (productId == null && itemReq.getItemId() != null) {
+            try {
+                productId = Long.parseLong(itemReq.getItemId());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+
+        List<Long> modifierOptionIds = itemReq.getModifierOptionIds() != null
+                ? new ArrayList<>(itemReq.getModifierOptionIds())
+                : new ArrayList<>();
+
+        String itemIdStr = itemReq.getItemId() != null
+                ? itemReq.getItemId()
+                : (productId != null ? String.valueOf(productId) : null);
+
+        return OrderItem.builder()
+                .productId(productId)
+                .variantId(itemReq.getVariantId())
+                .modifierOptionIds(modifierOptionIds)
+                .itemId(itemIdStr)
+                .name(itemReq.getName())
+                .quantity(itemReq.getQuantity())
+                .unitPrice(itemReq.getBasePrice())
+                .totalPrice(itemTotal)
+                .modifierTotal(modifierTotal)
+                .toppings(toppingsStr)
+                .sweetness(itemReq.getSweetness())
+                .note(itemReq.getNote())
+                .kdsStatus(kdsStatus)
+                .build();
+    }
+
+    private Customer resolveCustomer(Long customerId, String customerPhone, boolean createIfNotFound) {
+        if (customerId != null) {
+            return customerRepository.findById(customerId).orElse(null);
+        }
+        if (customerPhone != null && !customerPhone.isBlank()) {
+            String phone = customerPhone.trim();
+            if (createIfNotFound) {
+                return customerRepository.findByPhone(phone).orElseGet(() ->
+                        customerRepository.save(Customer.builder()
+                                .phone(phone)
+                                .fullName("Khách hàng " + phone)
+                                .currentPoints(0)
+                                .totalSpent(BigDecimal.ZERO)
+                                .build())
+                );
+            }
+            return customerRepository.findByPhone(phone).orElse(null);
+        }
+        return null;
+    }
+
+    private BigDecimal applyPromotionIfPresent(Order order, String promoCode, BigDecimal subtotal, boolean strict) {
+        BigDecimal discountAmount = BigDecimal.ZERO;
+        if (promoCode == null || promoCode.isBlank()) {
+            order.setPromotion(null);
+            order.setDiscountAmount(discountAmount);
+            return discountAmount;
+        }
+
+        String code = promoCode.trim();
+        Promotion promotion = promotionRepository.findByCodeIgnoreCase(code).orElse(null);
+        if (promotion == null) {
+            if (strict) {
+                throw new BusinessException("Mã khuyến mãi '" + code + "' không tồn tại.");
+            }
+            order.setDiscountAmount(discountAmount);
+            return discountAmount;
+        }
+
+        if (!Boolean.TRUE.equals(promotion.getIsActive())) {
+            if (strict) {
+                throw new BusinessException("Mã khuyến mãi '" + code + "' hiện đang tạm ngưng áp dụng.");
+            }
+            order.setDiscountAmount(discountAmount);
+            return discountAmount;
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        if (now.isBefore(promotion.getStartDate()) || now.isAfter(promotion.getEndDate())) {
+            if (strict) {
+                throw new BusinessException("Mã khuyến mãi '" + code + "' đã hết hạn hoặc chưa đến thời gian áp dụng.");
+            }
+            order.setDiscountAmount(discountAmount);
+            return discountAmount;
+        }
+
+        if (promotion.getUsageLimit() != null && promotion.getUsedCount() != null
+                && promotion.getUsedCount() >= promotion.getUsageLimit()) {
+            if (strict) {
+                throw new BusinessException("Mã khuyến mãi '" + code + "' đã hết lượt sử dụng.");
+            }
+            order.setDiscountAmount(discountAmount);
+            return discountAmount;
+        }
+
+        if (promotion.getMinOrderAmount() != null && subtotal.compareTo(promotion.getMinOrderAmount()) < 0) {
+            if (strict) {
+                throw new BusinessException("Đơn hàng chưa đạt giá trị tối thiểu ("
+                        + promotion.getMinOrderAmount().stripTrailingZeros().toPlainString()
+                        + "đ) để áp dụng mã '" + code + "'.");
+            }
+            order.setDiscountAmount(discountAmount);
+            return discountAmount;
+        }
+
+        BigDecimal calculated = subtotal.multiply(promotion.getDiscountPercent())
+                .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP);
+        if (promotion.getMaxDiscountAmount() != null && calculated.compareTo(promotion.getMaxDiscountAmount()) > 0) {
+            calculated = promotion.getMaxDiscountAmount();
+        }
+        discountAmount = calculated;
+        order.setPromotion(promotion);
+        order.setDiscountAmount(discountAmount);
+        return discountAmount;
+    }
+
+    private BigDecimal applyPointsPreview(Order order, Customer customer, Integer pointsToRedeem,
+                                          BigDecimal subtotal, BigDecimal discountAmount) {
+        BigDecimal pointsDiscountAmount = BigDecimal.ZERO;
+        if (customer != null) {
+            order.setCustomer(customer);
+            if (pointsToRedeem != null && pointsToRedeem > 0) {
+                int availablePoints = customer.getCurrentPoints() != null ? customer.getCurrentPoints() : 0;
+                int pointsToUse = Math.min(pointsToRedeem, availablePoints);
+
+                BigDecimal potentialPointsDiscount = BigDecimal.valueOf(pointsToUse).multiply(BigDecimal.valueOf(1000));
+                BigDecimal maxAllowedDiscount = subtotal.subtract(discountAmount);
+                if (maxAllowedDiscount.compareTo(BigDecimal.ZERO) < 0) {
+                    maxAllowedDiscount = BigDecimal.ZERO;
+                }
+                if (potentialPointsDiscount.compareTo(maxAllowedDiscount) > 0) {
+                    potentialPointsDiscount = maxAllowedDiscount;
+                }
+                pointsDiscountAmount = potentialPointsDiscount;
+            }
+        }
+        order.setPointsDiscountAmount(pointsDiscountAmount);
+        return pointsDiscountAmount;
     }
 
     @Override
@@ -275,10 +358,10 @@ public class OrderServiceImpl implements OrderService {
             orders = orderRepository.findAll();
         }
 
-        return orders.stream()
+        List<Order> sorted = orders.stream()
                 .sorted(Comparator.comparing(Order::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
-                .map(this::mapToOrderResponse)
                 .collect(Collectors.toList());
+        return mapToOrderResponses(sorted);
     }
 
     @Override
@@ -338,9 +421,7 @@ public class OrderServiceImpl implements OrderService {
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, size), sortObj);
         Page<Order> orderPage = orderRepository.findAll(spec, pageable);
 
-        List<OrderResponse> responses = orderPage.getContent().stream()
-                .map(this::mapToOrderResponse)
-                .collect(Collectors.toList());
+        List<OrderResponse> responses = mapToOrderResponses(orderPage.getContent());
 
         return PageResponse.<OrderResponse>builder()
                 .content(responses)
@@ -425,102 +506,165 @@ public class OrderServiceImpl implements OrderService {
             throw new BusinessException("Không thể thanh toán đơn hàng đã bị hủy.");
         }
 
-        if (request.getStaffId() != null) {
-            order.setStaffId(request.getStaffId());
+        return executeCheckoutOnOrder(
+                order,
+                request.getPaymentMethod(),
+                request.getCustomerId(),
+                request.getCustomerPhone(),
+                request.getPromotionCode(),
+                request.getPointsToRedeem(),
+                request.getStaffId(),
+                request.getCashReceived(),
+                request.getTransactionRef(),
+                request.getPaymentNote()
+        );
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse createAndCheckout(InstantCheckoutRequest request) {
+        Order order = buildNewOrderEntity(
+                request.getTableId(),
+                request.getTableNumber(),
+                request.getStaffId(),
+                request.getOrderType(),
+                request.getNote(),
+                request.getItems()
+        );
+        // Lưu trước để order có ID gắn với Payment & PointTransaction
+        order = orderRepository.save(order);
+
+        return executeCheckoutOnOrder(
+                order,
+                request.getPaymentMethod(),
+                request.getCustomerId(),
+                request.getCustomerPhone(),
+                request.getPromotionCode(),
+                request.getPointsToRedeem(),
+                request.getStaffId(),
+                request.getCashReceived(),
+                request.getTransactionRef(),
+                request.getPaymentNote()
+        );
+    }
+
+    private void recalculateOrderTotalsForPayment(Order order,
+                                                    Long customerId,
+                                                    String customerPhone,
+                                                    String requestedPromoCode,
+                                                    Integer pointsToRedeem,
+                                                    Long requestedStaffId) {
+        Long resolvedStaffId = resolveStaffId(requestedStaffId);
+        if (resolvedStaffId != null) {
+            order.setStaffId(resolvedStaffId);
         }
 
-        // 1. Gắn hoặc cập nhật khách hàng
-        Customer customer = null;
-        if (request.getCustomerId() != null) {
-            customer = customerRepository.findById(request.getCustomerId()).orElse(null);
-        } else if (request.getCustomerPhone() != null && !request.getCustomerPhone().isBlank()) {
-            String phone = request.getCustomerPhone().trim();
-            customer = customerRepository.findByPhone(phone).orElseGet(() ->
-                    customerRepository.save(Customer.builder()
-                            .phone(phone)
-                            .fullName("Khách hàng " + phone)
-                            .currentPoints(0)
-                            .totalSpent(BigDecimal.ZERO)
-                            .build())
-            );
-        } else if (order.getCustomer() != null) {
+        // 1. Gắn hoặc cập nhật khách hàng (bảo toàn khách đã gắn nếu request không truyền)
+        Customer customer = resolveCustomer(customerId, customerPhone, true);
+        if (customer == null && order.getCustomer() != null) {
             customer = order.getCustomer();
         }
-
         if (customer != null) {
             order.setCustomer(customer);
         }
 
-        // Đảm bảo subtotal chính xác từ items
-        BigDecimal subtotal = order.getSubtotal();
-        if (subtotal == null || subtotal.compareTo(BigDecimal.ZERO) == 0) {
-            subtotal = order.getItems().stream()
-                    .map(i -> (i.getUnitPrice().add(i.getModifierTotal() != null ? i.getModifierTotal() : BigDecimal.ZERO))
-                            .multiply(BigDecimal.valueOf(i.getQuantity())))
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-            order.setSubtotal(subtotal);
-        }
+        // 2. Đảm bảo subtotal chính xác từ items
+        BigDecimal subtotal = order.getItems().stream()
+                .map(i -> (i.getUnitPrice().add(i.getModifierTotal() != null ? i.getModifierTotal() : BigDecimal.ZERO))
+                        .multiply(BigDecimal.valueOf(i.getQuantity())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        order.setSubtotal(subtotal);
 
-        // 2. Xử lý Voucher / Promotion
-        String promoCode = request.getPromotionCode();
-        if (promoCode == null && order.getPromotion() != null) {
+        // 3. Xử lý & validate chặt Voucher / Promotion (bảo toàn voucher đã gắn nếu request không truyền)
+        String promoCode = requestedPromoCode;
+        if ((promoCode == null || promoCode.isBlank()) && order.getPromotion() != null) {
             promoCode = order.getPromotion().getCode();
         }
+        BigDecimal discountAmount = applyPromotionIfPresent(order, promoCode, subtotal, true);
 
-        BigDecimal discountAmount = BigDecimal.ZERO;
-        if (promoCode != null && !promoCode.isBlank()) {
-            String code = promoCode.trim();
-            Promotion promotion = promotionRepository.findByCodeIgnoreCase(code).orElse(null);
-            if (promotion != null && Boolean.TRUE.equals(promotion.getIsActive())) {
-                LocalDateTime now = LocalDateTime.now();
-                boolean withinDate = !now.isBefore(promotion.getStartDate()) && !now.isAfter(promotion.getEndDate());
-                boolean withinLimit = promotion.getUsageLimit() == null || promotion.getUsedCount() < promotion.getUsageLimit();
-                boolean meetMinOrder = promotion.getMinOrderAmount() == null || subtotal.compareTo(promotion.getMinOrderAmount()) >= 0;
+        // 4. Xử lý điểm tích lũy
+        BigDecimal pointsDiscountAmount = applyPointsPreview(order, customer, pointsToRedeem, subtotal, discountAmount);
 
-                if (withinDate && withinLimit && meetMinOrder) {
-                    BigDecimal calculated = subtotal.multiply(promotion.getDiscountPercent())
-                            .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP);
-                    if (promotion.getMaxDiscountAmount() != null && calculated.compareTo(promotion.getMaxDiscountAmount()) > 0) {
-                        calculated = promotion.getMaxDiscountAmount();
-                    }
-                    discountAmount = calculated;
-                    order.setPromotion(promotion);
-                }
-            }
-        }
-        order.setDiscountAmount(discountAmount);
-
-        // 3. Xử lý điểm tích lũy
-        BigDecimal pointsDiscountAmount = BigDecimal.ZERO;
-        if (customer != null && request.getPointsToRedeem() != null && request.getPointsToRedeem() > 0) {
-            int availablePoints = customer.getCurrentPoints() != null ? customer.getCurrentPoints() : 0;
-            int pointsToUse = Math.min(request.getPointsToRedeem(), availablePoints);
-
-            BigDecimal potentialPointsDiscount = BigDecimal.valueOf(pointsToUse).multiply(BigDecimal.valueOf(1000));
-            BigDecimal maxAllowedDiscount = subtotal.subtract(discountAmount);
-            if (maxAllowedDiscount.compareTo(BigDecimal.ZERO) < 0) {
-                maxAllowedDiscount = BigDecimal.ZERO;
-            }
-
-            if (potentialPointsDiscount.compareTo(maxAllowedDiscount) > 0) {
-                potentialPointsDiscount = maxAllowedDiscount;
-            }
-            pointsDiscountAmount = potentialPointsDiscount;
-        }
-        order.setPointsDiscountAmount(pointsDiscountAmount);
-
-        // 4. Tổng thanh toán
+        // 5. Tổng thanh toán
         BigDecimal totalAmount = subtotal.subtract(discountAmount).subtract(pointsDiscountAmount);
         if (totalAmount.compareTo(BigDecimal.ZERO) < 0) {
             totalAmount = BigDecimal.ZERO;
         }
         order.setTotalAmount(totalAmount);
+    }
 
-        order.setPaymentMethod(request.getPaymentMethod());
+    private OrderResponse executeCheckoutOnOrder(Order order,
+                                                 PaymentMethod paymentMethod,
+                                                 Long customerId,
+                                                 String customerPhone,
+                                                 String requestedPromoCode,
+                                                 Integer pointsToRedeem,
+                                                 Long requestedStaffId,
+                                                 BigDecimal cashReceived,
+                                                 String transactionRef,
+                                                 String paymentNote) {
+        recalculateOrderTotalsForPayment(
+                order, customerId, customerPhone, requestedPromoCode, pointsToRedeem, requestedStaffId
+        );
+
+        BigDecimal totalAmount = order.getTotalAmount();
+
+        // Validate & tính tiền thối cho phương thức TIỀN MẶT (CASH)
+        BigDecimal recordedCashReceived = null;
+        BigDecimal changeAmount = BigDecimal.ZERO;
+        if (paymentMethod == PaymentMethod.CASH) {
+            if (cashReceived != null) {
+                if (cashReceived.compareTo(totalAmount) < 0) {
+                    throw new BusinessException("Số tiền khách đưa chưa đủ để thanh toán ("
+                            + cashReceived.stripTrailingZeros().toPlainString() + "đ < "
+                            + totalAmount.stripTrailingZeros().toPlainString() + "đ).");
+                }
+                recordedCashReceived = cashReceived;
+                changeAmount = cashReceived.subtract(totalAmount);
+            } else {
+                recordedCashReceived = totalAmount;
+                changeAmount = BigDecimal.ZERO;
+            }
+        }
+
+        OrderResponse preCompleteResponse = finalizeOrderAndDeductInventory(order, paymentMethod);
+        Order updated = orderRepository.findById(preCompleteResponse.getId()).orElse(order);
+
+        // Ghi nhận bản ghi thanh toán chuẩn kế toán vào bảng payments
+        UserContext ctx = UserContextHolder.getContext();
+        String verifiedBy = (ctx != null && ctx.getUsername() != null && !ctx.getUsername().isBlank())
+                ? ctx.getUsername()
+                : "Staff";
+
+        String resolvedTxRef = transactionRef != null && !transactionRef.isBlank()
+                ? transactionRef.trim()
+                : (paymentMethod == PaymentMethod.VIETQR ? "VQR-" + updated.getOrderCode() : null);
+
+        Payment payment = Payment.builder()
+                .order(updated)
+                .paymentMethod(paymentMethod)
+                .amount(totalAmount)
+                .status(PaymentStatus.PAID)
+                .transactionRef(resolvedTxRef)
+                .paidAt(LocalDateTime.now())
+                .cashReceived(recordedCashReceived)
+                .changeAmount(changeAmount)
+                .verifiedBy(verifiedBy)
+                .note(paymentNote)
+                .build();
+        Payment savedPayment = paymentRepository.save(payment);
+
+        List<Payment> payments = savedPayment != null ? List.of(savedPayment) : List.of(payment);
+        OrderResponse response = mapToOrderResponse(updated, payments);
+        publishOrderEvent(response);
+        return response;
+    }
+
+    private OrderResponse finalizeOrderAndDeductInventory(Order order, PaymentMethod paymentMethod) {
+        order.setPaymentMethod(paymentMethod);
         order.setPaymentStatus(PaymentStatus.PAID);
         order.setStatus(OrderStatus.COMPLETED);
 
-        // Đánh dấu tất cả món ăn sang SERVED nếu trước đó chưa hoàn tất
         for (OrderItem item : order.getItems()) {
             if (item.getKdsStatus() != ItemKdsStatus.SERVED) {
                 item.setKdsStatus(ItemKdsStatus.SERVED);
@@ -529,6 +673,237 @@ public class OrderServiceImpl implements OrderService {
 
         deductInventoryForOrder(order);
         processLoyaltyAndPromotion(order);
+
+        Order updated = orderRepository.save(order);
+        return mapToOrderResponse(updated, Collections.emptyList());
+    }
+
+    @Override
+    @Transactional
+    public Order preparePendingOrderForPayment(Long orderId,
+                                               Long tableId,
+                                               String tableNumber,
+                                               Long staffId,
+                                               OrderType orderType,
+                                               String note,
+                                               Long customerId,
+                                               String customerPhone,
+                                               String promotionCode,
+                                               Integer pointsToRedeem,
+                                               List<CreateOrderItemRequest> items) {
+        Order order;
+        if (orderId != null) {
+            order = orderRepository.findById(orderId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng với ID: " + orderId));
+            if (order.getStatus() == OrderStatus.COMPLETED) {
+                throw new BusinessException("Đơn hàng đã được thanh toán và hoàn tất trước đó.");
+            }
+            if (order.getStatus() == OrderStatus.CANCELLED) {
+                throw new BusinessException("Không thể thanh toán đơn hàng đã bị hủy.");
+            }
+        } else {
+            if (items == null || items.isEmpty()) {
+                throw new BusinessException("Danh sách món ăn không được để trống.");
+            }
+            order = buildNewOrderEntity(tableId, tableNumber, staffId, orderType, note, items);
+        }
+
+        recalculateOrderTotalsForPayment(order, customerId, customerPhone, promotionCode, pointsToRedeem, staffId);
+        return orderRepository.save(order);
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse completeExternalPaidOrder(Order order, PaymentMethod paymentMethod, Payment paidPayment) {
+        finalizeOrderAndDeductInventory(order, paymentMethod);
+        List<Payment> payments = paidPayment != null ? List.of(paidPayment) : Collections.emptyList();
+        OrderResponse response = mapToOrderResponse(order, payments);
+        publishOrderEvent(response);
+        return response;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public OrderResponse mapOrderToResponse(Order order) {
+        return mapToOrderResponse(order);
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse syncOrderItems(Long id, List<CreateOrderItemRequest> newItems) {
+        if (newItems == null || newItems.isEmpty()) {
+            throw new BusinessException("Danh sách món ăn đồng bộ không được rỗng.");
+        }
+
+        Order order = orderRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng với ID: " + id));
+
+        if (order.getStatus() == OrderStatus.COMPLETED || order.getStatus() == OrderStatus.CANCELLED) {
+            throw new BusinessException("Không thể chỉnh sửa món cho đơn hàng đã hoàn tất hoặc đã bị hủy.");
+        }
+
+        // Lưu map trạng thái KDS cũ theo chữ ký món để không mất tiến độ bếp của các món giữ nguyên
+        Map<String, Deque<OrderItem>> existingBySignature = new HashMap<>();
+        for (OrderItem oldItem : order.getItems()) {
+            String sig = buildItemSignature(oldItem.getProductId(), oldItem.getVariantId(), oldItem.getModifierOptionIds(), oldItem.getNote());
+            existingBySignature.computeIfAbsent(sig, k -> new ArrayDeque<>()).add(oldItem);
+        }
+
+        order.getItems().clear();
+        BigDecimal newSubtotal = BigDecimal.ZERO;
+        boolean hasNewOrIncreasedKitchenItem = false;
+
+        for (CreateOrderItemRequest itemReq : newItems) {
+            Long productId = itemReq.getProductId();
+            if (productId == null && itemReq.getItemId() != null) {
+                try {
+                    productId = Long.parseLong(itemReq.getItemId());
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            List<Long> modIds = itemReq.getModifierOptionIds() != null ? itemReq.getModifierOptionIds() : List.of();
+            String sig = buildItemSignature(productId, itemReq.getVariantId(), modIds, itemReq.getNote());
+
+            Deque<OrderItem> matchedQueue = existingBySignature.get(sig);
+            OrderItem prev = (matchedQueue != null && !matchedQueue.isEmpty()) ? matchedQueue.pollFirst() : null;
+
+            ItemKdsStatus kdsStatus = ItemKdsStatus.PENDING;
+            if (prev != null) {
+                if (itemReq.getQuantity() <= prev.getQuantity()) {
+                    kdsStatus = prev.getKdsStatus() != null ? prev.getKdsStatus() : ItemKdsStatus.PENDING;
+                } else {
+                    hasNewOrIncreasedKitchenItem = true;
+                    kdsStatus = prev.getKdsStatus() == ItemKdsStatus.SERVED ? ItemKdsStatus.COOKING
+                            : (prev.getKdsStatus() != null ? prev.getKdsStatus() : ItemKdsStatus.PENDING);
+                }
+            } else {
+                hasNewOrIncreasedKitchenItem = true;
+            }
+
+            OrderItem rebuilt = buildOrderItemEntity(itemReq, kdsStatus);
+            if (prev != null && prev.getCreatedAt() != null) {
+                rebuilt.setCreatedAt(prev.getCreatedAt());
+            }
+            newSubtotal = newSubtotal.add(rebuilt.getTotalPrice());
+            order.addItem(rebuilt);
+        }
+
+        order.setSubtotal(newSubtotal);
+
+        BigDecimal discountAmount = BigDecimal.ZERO;
+        if (order.getPromotion() != null) {
+            Promotion promotion = order.getPromotion();
+            BigDecimal calculated = newSubtotal.multiply(promotion.getDiscountPercent())
+                    .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP);
+            if (promotion.getMaxDiscountAmount() != null && calculated.compareTo(promotion.getMaxDiscountAmount()) > 0) {
+                calculated = promotion.getMaxDiscountAmount();
+            }
+            discountAmount = calculated;
+        }
+        order.setDiscountAmount(discountAmount);
+
+        BigDecimal pointsDiscount = order.getPointsDiscountAmount() != null ? order.getPointsDiscountAmount() : BigDecimal.ZERO;
+        BigDecimal totalAmount = newSubtotal.subtract(discountAmount).subtract(pointsDiscount);
+        if (totalAmount.compareTo(BigDecimal.ZERO) < 0) {
+            totalAmount = BigDecimal.ZERO;
+        }
+        order.setTotalAmount(totalAmount);
+
+        if (hasNewOrIncreasedKitchenItem && (order.getStatus() == OrderStatus.READY || order.getStatus() == OrderStatus.SERVED)) {
+            order.setStatus(OrderStatus.PREPARING);
+        }
+
+        Order updated = orderRepository.save(order);
+        OrderResponse response = mapToOrderResponse(updated);
+        publishOrderEvent(response);
+        return response;
+    }
+
+    private String buildItemSignature(Long productId, Long variantId, List<Long> modifierIds, String note) {
+        String mods = modifierIds == null ? "" : modifierIds.stream()
+                .sorted()
+                .map(String::valueOf)
+                .collect(Collectors.joining(","));
+        return (productId != null ? productId : "null") + "|"
+                + (variantId != null ? variantId : "null") + "|"
+                + mods + "|"
+                + (note != null ? note.trim() : "");
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse refundOrder(Long id, RefundOrderRequest request) {
+        Order order = orderRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng với ID: " + id));
+
+        if (order.getStatus() != OrderStatus.COMPLETED || order.getPaymentStatus() != PaymentStatus.PAID) {
+            throw new BusinessException("Chỉ hỗ trợ hoàn tiền cho đơn hàng đã hoàn tất và đã thanh toán (PAID).");
+        }
+
+        order.setPaymentStatus(PaymentStatus.REFUNDED);
+
+        UserContext ctx = UserContextHolder.getContext();
+        String verifiedBy = (ctx != null && ctx.getUsername() != null && !ctx.getUsername().isBlank())
+                ? ctx.getUsername()
+                : "Admin";
+
+        String refundNote = "Hoàn tiền: " + request.getReason().trim()
+                + (request.isRestoreInventory() ? " (Đã đánh dấu kiểm tra kho nguyên liệu)" : "");
+
+        Payment refundPayment = Payment.builder()
+                .order(order)
+                .paymentMethod(order.getPaymentMethod() != null ? order.getPaymentMethod() : PaymentMethod.CASH)
+                .amount(order.getTotalAmount() != null ? order.getTotalAmount().negate() : BigDecimal.ZERO)
+                .status(PaymentStatus.REFUNDED)
+                .transactionRef("REFUND-" + order.getOrderCode())
+                .paidAt(LocalDateTime.now())
+                .changeAmount(BigDecimal.ZERO)
+                .verifiedBy(verifiedBy)
+                .note(refundNote)
+                .build();
+        paymentRepository.save(refundPayment);
+
+        // Hoàn tác khuyến mãi & điểm thưởng
+        if (order.getPromotion() != null) {
+            Promotion promo = order.getPromotion();
+            int currentUsed = promo.getUsedCount() != null ? promo.getUsedCount() : 0;
+            promo.setUsedCount(Math.max(0, currentUsed - 1));
+            promotionRepository.save(promo);
+        }
+
+        if (order.getCustomer() != null) {
+            Customer customer = order.getCustomer();
+            List<PointTransaction> pointTxs = pointTransactionRepository.findByOrderId(order.getId());
+            for (PointTransaction tx : pointTxs) {
+                if ("EARN".equalsIgnoreCase(tx.getType()) && tx.getPointsChange() != null && tx.getPointsChange() > 0) {
+                    int currentPts = customer.getCurrentPoints() != null ? customer.getCurrentPoints() : 0;
+                    customer.setCurrentPoints(Math.max(0, currentPts - tx.getPointsChange()));
+                    pointTransactionRepository.save(PointTransaction.builder()
+                            .customer(customer)
+                            .order(order)
+                            .pointsChange(-tx.getPointsChange())
+                            .type("REFUND")
+                            .build());
+                } else if ("REDEEM".equalsIgnoreCase(tx.getType()) && tx.getPointsChange() != null && tx.getPointsChange() < 0) {
+                    int refundedPts = Math.abs(tx.getPointsChange());
+                    int currentPts = customer.getCurrentPoints() != null ? customer.getCurrentPoints() : 0;
+                    customer.setCurrentPoints(currentPts + refundedPts);
+                    pointTransactionRepository.save(PointTransaction.builder()
+                            .customer(customer)
+                            .order(order)
+                            .pointsChange(refundedPts)
+                            .type("REFUND")
+                            .build());
+                }
+            }
+
+            if (order.getTotalAmount() != null && order.getTotalAmount().compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal currentSpent = customer.getTotalSpent() != null ? customer.getTotalSpent() : BigDecimal.ZERO;
+                BigDecimal updatedSpent = currentSpent.subtract(order.getTotalAmount());
+                customer.setTotalSpent(updatedSpent.compareTo(BigDecimal.ZERO) < 0 ? BigDecimal.ZERO : updatedSpent);
+            }
+            customerRepository.save(customer);
+        }
 
         Order updated = orderRepository.save(order);
         OrderResponse response = mapToOrderResponse(updated);
@@ -737,7 +1112,10 @@ public class OrderServiceImpl implements OrderService {
                 break;
         }
 
-        List<Order> completedOrders = orderRepository.findCompletedOrdersBetween(OrderStatus.COMPLETED, start, end);
+        List<Order> completedOrders = orderRepository.findCompletedOrdersBetween(OrderStatus.COMPLETED, start, end)
+                .stream()
+                .filter(o -> o.getPaymentStatus() != PaymentStatus.REFUNDED)
+                .collect(Collectors.toList());
 
         BigDecimal totalRevenue = BigDecimal.ZERO;
         long totalOrders = completedOrders.size();
@@ -943,7 +1321,42 @@ public class OrderServiceImpl implements OrderService {
         return "ORD-" + datePrefix + "-" + randomSuffix;
     }
 
+    private List<OrderResponse> mapToOrderResponses(List<Order> orders) {
+        if (orders == null || orders.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Long> orderIds = orders.stream()
+                .map(Order::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+        Map<Long, List<Payment>> paymentsByOrderId = new HashMap<>();
+        if (!orderIds.isEmpty()) {
+            List<Payment> allPayments = paymentRepository.findByOrderIdInOrderByCreatedAtDesc(orderIds);
+            if (allPayments != null) {
+                for (Payment p : allPayments) {
+                    if (p.getOrder() != null && p.getOrder().getId() != null) {
+                        paymentsByOrderId.computeIfAbsent(p.getOrder().getId(), k -> new ArrayList<>()).add(p);
+                    }
+                }
+            }
+        }
+        return orders.stream()
+                .map(o -> mapToOrderResponse(o, paymentsByOrderId.getOrDefault(o.getId(), Collections.emptyList())))
+                .collect(Collectors.toList());
+    }
+
     private OrderResponse mapToOrderResponse(Order order) {
+        List<Payment> payments = Collections.emptyList();
+        if (order.getId() != null) {
+            List<Payment> found = paymentRepository.findByOrderIdOrderByCreatedAtDesc(order.getId());
+            if (found != null) {
+                payments = found;
+            }
+        }
+        return mapToOrderResponse(order, payments);
+    }
+
+    private OrderResponse mapToOrderResponse(Order order, List<Payment> payments) {
         List<OrderItemResponse> itemResponses = order.getItems().stream()
                 .map(item -> {
                     BigDecimal modTotal = item.getModifierTotal() != null ? item.getModifierTotal() : BigDecimal.ZERO;
@@ -967,6 +1380,28 @@ public class OrderServiceImpl implements OrderService {
                             .createdAt(item.getCreatedAt())
                             .build();
                 })
+                .collect(Collectors.toList());
+
+        List<Payment> safePayments = payments != null ? payments : Collections.emptyList();
+        Payment primaryPayment = safePayments.stream()
+                .filter(p -> p.getStatus() == PaymentStatus.PAID)
+                .findFirst()
+                .orElse(safePayments.isEmpty() ? null : safePayments.get(0));
+
+        List<PaymentRecordResponse> paymentResponses = safePayments.stream()
+                .map(p -> PaymentRecordResponse.builder()
+                        .id(p.getId())
+                        .paymentMethod(p.getPaymentMethod())
+                        .amount(p.getAmount())
+                        .status(p.getStatus())
+                        .transactionRef(p.getTransactionRef())
+                        .paidAt(p.getPaidAt())
+                        .cashReceived(p.getCashReceived())
+                        .changeAmount(p.getChangeAmount())
+                        .verifiedBy(p.getVerifiedBy())
+                        .note(p.getNote())
+                        .createdAt(p.getCreatedAt())
+                        .build())
                 .collect(Collectors.toList());
 
         return OrderResponse.builder()
@@ -993,6 +1428,11 @@ public class OrderServiceImpl implements OrderService {
                 .cancelReason(order.getCancelReason())
                 .cancelledBy(order.getCancelledBy())
                 .version(order.getVersion())
+                .paidAt(primaryPayment != null ? primaryPayment.getPaidAt() : null)
+                .cashReceived(primaryPayment != null ? primaryPayment.getCashReceived() : null)
+                .changeAmount(primaryPayment != null ? primaryPayment.getChangeAmount() : null)
+                .transactionRef(primaryPayment != null ? primaryPayment.getTransactionRef() : null)
+                .payments(paymentResponses)
                 .items(itemResponses)
                 .createdAt(order.getCreatedAt())
                 .updatedAt(order.getUpdatedAt())

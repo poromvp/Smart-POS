@@ -44,25 +44,48 @@ export default function AdminCustomersPage() {
 
   const toast = useToast();
 
-  const loadData = async (query?: string) => {
-    try {
-      const data = await fetchCustomers(query);
-      setCustomers(data || []);
-    } catch (err) {
-      console.error("Lỗi tải danh sách khách hàng:", err);
-      toast.error(
-        "Lỗi tải dữ liệu",
-        err instanceof Error ? err.message : "Không thể tải danh sách khách hàng"
-      );
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
-    }
-  };
+  const loadData = React.useCallback(
+    async (query?: string) => {
+      try {
+        const data = await fetchCustomers(query);
+        setCustomers(data || []);
+      } catch (err) {
+        console.error("Lỗi tải danh sách khách hàng:", err);
+        toast.error(
+          "Lỗi tải dữ liệu",
+          err instanceof Error ? err.message : "Không thể tải danh sách khách hàng"
+        );
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [toast]
+  );
 
   useEffect(() => {
-    loadData();
-  }, []);
+    let ignore = false;
+    fetchCustomers()
+      .then((data) => {
+        if (!ignore) {
+          setCustomers(data || []);
+          setIsLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (!ignore) {
+          console.error("Lỗi tải danh sách khách hàng:", err);
+          toast.error(
+            "Lỗi tải dữ liệu",
+            err instanceof Error ? err.message : "Không thể tải danh sách khách hàng"
+          );
+          setIsLoading(false);
+        }
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [toast]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);

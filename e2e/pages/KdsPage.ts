@@ -14,7 +14,7 @@ export class KdsPage {
 
   async switchMainView(view: "tasks" | "inventory"): Promise<void> {
     const label = view === "tasks" ? "Điều phối món" : "Kho nguyên liệu";
-    await this.page.locator("header").getByRole("button", { name: new RegExp(label) }).click();
+    await this.page.locator("aside").getByRole("button", { name: new RegExp(label) }).click();
   }
 
   taskCard(orderCode: string, productName?: string): Locator {

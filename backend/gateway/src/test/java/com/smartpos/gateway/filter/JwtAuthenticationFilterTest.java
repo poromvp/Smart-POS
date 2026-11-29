@@ -247,6 +247,12 @@ class JwtAuthenticationFilterTest {
         assertThat(filter.isPublicEndpoint(HttpMethod.POST, "/api/sales/promotions/apply", emptyParams)).isTrue();
         assertThat(filter.isPublicEndpoint(HttpMethod.GET, "/api/sales/orders", tableParams)).isTrue();
         assertThat(filter.isPublicEndpoint(HttpMethod.GET, "/api/orders", tableParams)).isTrue();
+        assertThat(filter.isPublicEndpoint(HttpMethod.POST, "/api/payments/vnpay/create-url", emptyParams)).isTrue();
+        assertThat(filter.isPublicEndpoint(HttpMethod.POST, "/api/sales/payments/vnpay/create-url", emptyParams)).isTrue();
+        assertThat(filter.isPublicEndpoint(HttpMethod.GET, "/api/payments/vnpay/ipn", emptyParams)).isTrue();
+        assertThat(filter.isPublicEndpoint(HttpMethod.GET, "/api/sales/payments/vnpay/ipn", emptyParams)).isTrue();
+        assertThat(filter.isPublicEndpoint(HttpMethod.GET, "/api/payments/vnpay/verify-return", emptyParams)).isTrue();
+        assertThat(filter.isPublicEndpoint(HttpMethod.GET, "/api/sales/payments/vnpay/verify-return", emptyParams)).isTrue();
         assertThat(filter.isPublicEndpoint(HttpMethod.GET, "/ws-pos/info", emptyParams)).isTrue();
 
         // Các trường hợp bị siết chặt phải trả false

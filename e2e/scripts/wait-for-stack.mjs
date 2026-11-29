@@ -1,9 +1,15 @@
+const AUTH_URL = process.env.E2E_AUTH_URL || "http://localhost:8081";
+const CATALOG_URL = process.env.E2E_CATALOG_URL || "http://localhost:8082";
+const SALES_URL = process.env.E2E_SALES_URL || "http://localhost:8083";
+const GATEWAY_URL = process.env.E2E_GATEWAY_URL || "http://localhost:8088";
+const BASE_URL = process.env.E2E_BASE_URL || "http://localhost:3000";
+
 const TARGETS = [
-  { name: "auth-service", url: "http://localhost:8081/actuator/health" },
-  { name: "catalog-inventory-service", url: "http://localhost:8082/actuator/health" },
-  { name: "sales-service", url: "http://localhost:8083/actuator/health" },
-  { name: "api-gateway", url: "http://localhost:8088/actuator/health" },
-  { name: "frontend", url: "http://localhost:3000/login" },
+  { name: "auth-service", url: `${AUTH_URL}/actuator/health` },
+  { name: "catalog-inventory-service", url: `${CATALOG_URL}/actuator/health` },
+  { name: "sales-service", url: `${SALES_URL}/actuator/health` },
+  { name: "api-gateway", url: `${GATEWAY_URL}/actuator/health` },
+  { name: "frontend", url: `${BASE_URL}/login` },
 ];
 
 const timeoutMs = Number(process.env.STACK_WAIT_TIMEOUT_MS || 120_000);

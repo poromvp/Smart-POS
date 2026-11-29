@@ -3,12 +3,18 @@ package com.smartpos.sales_service.service;
 import com.smartpos.sales_service.dto.request.CheckoutOrderRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderItemRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderRequest;
+import com.smartpos.sales_service.dto.request.InstantCheckoutRequest;
+import com.smartpos.sales_service.dto.request.RefundOrderRequest;
 import com.smartpos.sales_service.dto.request.UpdatePaymentRequest;
 import com.smartpos.sales_service.dto.response.OrderResponse;
 import com.smartpos.sales_service.dto.response.PageResponse;
 import com.smartpos.sales_service.dto.response.SalesStatisticsResponse;
 import com.smartpos.sales_service.entity.ItemKdsStatus;
+import com.smartpos.sales_service.entity.Order;
 import com.smartpos.sales_service.entity.OrderStatus;
+import com.smartpos.sales_service.entity.OrderType;
+import com.smartpos.sales_service.entity.Payment;
+import com.smartpos.sales_service.entity.PaymentMethod;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -37,7 +43,13 @@ public interface OrderService {
 
     OrderResponse checkoutOrder(Long id, CheckoutOrderRequest request);
 
+    OrderResponse createAndCheckout(InstantCheckoutRequest request);
+
     OrderResponse addItemsToOrder(Long id, List<CreateOrderItemRequest> newItems);
+
+    OrderResponse syncOrderItems(Long id, List<CreateOrderItemRequest> items);
+
+    OrderResponse refundOrder(Long id, RefundOrderRequest request);
 
     OrderResponse updateOrderItemKdsStatus(Long orderId, Long itemId, ItemKdsStatus status);
 
@@ -48,4 +60,20 @@ public interface OrderService {
     void cancelOrder(Long id, String reason);
 
     SalesStatisticsResponse getSalesStatistics(String period);
+
+    Order preparePendingOrderForPayment(Long orderId,
+                                        Long tableId,
+                                        String tableNumber,
+                                        Long staffId,
+                                        OrderType orderType,
+                                        String note,
+                                        Long customerId,
+                                        String customerPhone,
+                                        String promotionCode,
+                                        Integer pointsToRedeem,
+                                        List<CreateOrderItemRequest> items);
+
+    OrderResponse completeExternalPaidOrder(Order order, PaymentMethod paymentMethod, Payment paidPayment);
+
+    OrderResponse mapOrderToResponse(Order order);
 }

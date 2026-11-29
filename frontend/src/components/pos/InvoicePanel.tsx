@@ -72,6 +72,7 @@ export interface InvoicePanelProps {
   onCancelOrder?: () => void;
   onSendToKitchen?: () => void;
   isSendingToKitchen?: boolean;
+  hasUnsavedChanges?: boolean;
 }
 
 export const formatCurrency = (amount: number) => `${amount.toLocaleString("vi-VN")}đ`;
@@ -89,6 +90,7 @@ export default function InvoicePanel({
   onCancelOrder,
   onSendToKitchen,
   isSendingToKitchen = false,
+  hasUnsavedChanges = false,
 }: InvoicePanelProps) {
   const [showMenu, setShowMenu] = useState(false);
   const [query, setQuery] = useState("");
@@ -715,17 +717,23 @@ export default function InvoicePanel({
             <span>Hủy đơn</span>
           </button>
 
-          {/* Nút Gửi đơn xuống bếp (nếu chưa có đơn trên backend) */}
-          {!orderStatus && orderItems.length > 0 && onSendToKitchen && (
+          {/* Nút Gửi đơn / Cập nhật bếp */}
+          {(!orderStatus || hasUnsavedChanges) && orderItems.length > 0 && onSendToKitchen && (
             <button
               type="button"
               onClick={onSendToKitchen}
               disabled={isSendingToKitchen}
               className="flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-orange-300 bg-orange-50 px-3.5 text-xs font-bold text-orange-700 hover:bg-orange-100 disabled:opacity-50 cursor-pointer transition"
-              title="Gửi danh sách món xuống cho bếp chế biến"
+              title={orderStatus ? "Đồng bộ món thay đổi xuống bếp" : "Gửi danh sách món xuống cho bếp chế biến"}
             >
               <Send size={15} className={isSendingToKitchen ? "animate-pulse" : ""} />
-              <span>{isSendingToKitchen ? "Đang gửi..." : "Gửi bếp"}</span>
+              <span>
+                {isSendingToKitchen
+                  ? "Đang gửi..."
+                  : orderStatus
+                  ? "Cập nhật bếp"
+                  : "Gửi bếp"}
+              </span>
             </button>
           )}
 

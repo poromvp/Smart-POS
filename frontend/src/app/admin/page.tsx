@@ -33,7 +33,7 @@ export default function AdminOverviewPage() {
 
   const toast = useToast();
 
-  const loadDashboardData = async () => {
+  const loadDashboardData = React.useCallback(async () => {
     try {
       const [statsData, ordersData, alertsData] = await Promise.all([
         fetchSalesStatistics(period).catch(() => null),
@@ -49,10 +49,34 @@ export default function AdminOverviewPage() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  };
+  }, [period]);
 
   useEffect(() => {
-    loadDashboardData();
+    let ignore = false;
+    Promise.all([
+      fetchSalesStatistics(period).catch(() => null),
+      fetchOrders().catch(() => [] as OrderResponse[]),
+      fetchLowStockAlerts().catch(() => [] as LowStockAlertResponse[]),
+    ])
+      .then(([statsData, ordersData, alertsData]) => {
+        if (!ignore) {
+          setStats(statsData);
+          setOrders(ordersData || []);
+          setLowStockAlerts(alertsData || []);
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
+      })
+      .catch((err) => {
+        if (!ignore) {
+          console.error("Lỗi khi tải dữ liệu tổng quan:", err);
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
+      });
+    return () => {
+      ignore = true;
+    };
   }, [period]);
 
   const handleRefresh = async () => {
@@ -102,7 +126,7 @@ export default function AdminOverviewPage() {
     const ordersWithDuration = filteredCompletedOrders.filter(
       (o) => o.updatedAt && o.createdAt && new Date(o.updatedAt) > new Date(o.createdAt)
     );
-    if (ordersWithDuration.length === 0) return "08:30 phút";
+    if (ordersWithDuration.length === 0) return "Chưa có";
 
     const totalMinutes = ordersWithDuration.reduce((sum, o) => {
       const diffMs = new Date(o.updatedAt).getTime() - new Date(o.createdAt).getTime();
@@ -143,7 +167,7 @@ export default function AdminOverviewPage() {
         rawAmount: s.amount,
         percent: s.amount > 0 ? Math.max(15, Math.round((s.amount / maxAmount) * 100)) : 4,
       })),
-      peakHour: peakSlot.amount > 0 ? peakSlot.hour : "12h",
+      peakHour: peakSlot.amount > 0 ? peakSlot.hour : "Chưa có",
     };
   }, [filteredCompletedOrders]);
 
@@ -171,11 +195,7 @@ export default function AdminOverviewPage() {
       .slice(0, 5);
 
     if (sorted.length === 0) {
-      return [
-        { rank: 1, name: "Phở bò đặc biệt", sold: "0 phần" },
-        { rank: 2, name: "Cơm tấm sườn bì", sold: "0 phần" },
-        { rank: 3, name: "Trà đào cam sả", sold: "0 phần" },
-      ];
+      return [];
     }
 
     return sorted.map((item, idx) => ({
@@ -379,32 +399,38 @@ export default function AdminOverviewPage() {
             <h2 className="text-base font-bold text-gray-800">Món bán chạy</h2>
           </div>
 
-          <ul className="space-y-3">
-            {bestSellers.map((dish) => (
-              <li
-                key={dish.rank}
-                className="flex items-center justify-between p-3.5 rounded-xl bg-gray-50 hover:bg-orange-50/60 transition-colors"
-              >
-                <div className="flex items-center gap-3">
-                  <span
-                    className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center ${
-                      dish.rank === 1
-                        ? "bg-orange-600 text-white"
-                        : "bg-orange-100 text-orange-700"
-                    }`}
-                  >
-                    {dish.rank}
+          {bestSellers.length === 0 ? (
+            <div className="py-10 text-center text-xs font-medium text-gray-400">
+              Chưa có dữ liệu món bán chạy
+            </div>
+          ) : (
+            <ul className="space-y-3">
+              {bestSellers.map((dish) => (
+                <li
+                  key={dish.rank}
+                  className="flex items-center justify-between p-3.5 rounded-xl bg-gray-50 hover:bg-orange-50/60 transition-colors"
+                >
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center ${
+                        dish.rank === 1
+                          ? "bg-orange-600 text-white"
+                          : "bg-orange-100 text-orange-700"
+                      }`}
+                    >
+                      {dish.rank}
+                    </span>
+                    <span className="text-sm font-semibold text-gray-800">
+                      {dish.name}
+                    </span>
+                  </div>
+                  <span className="text-xs font-semibold text-gray-500">
+                    {dish.sold}
                   </span>
-                  <span className="text-sm font-semibold text-gray-800">
-                    {dish.name}
-                  </span>
-                </div>
-                <span className="text-xs font-semibold text-gray-500">
-                  {dish.sold}
-                </span>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
 

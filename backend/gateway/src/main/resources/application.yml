@@ -61,7 +61,7 @@ spring:
               uri: ${SALES_SERVICE_URL:http://localhost:8083}
               order: 3
               predicates:
-                - Path=/api/orders/**, /api/customers/**, /api/promotions/**
+                - Path=/api/orders/**, /api/customers/**, /api/promotions/**, /api/payments/**, /api/payment-settings/**
 
             # Route WebSocket sang sales-service (8083) - hỗ trợ cả HTTP SockJS và native WebSocket
             - id: sales-service-websocket

@@ -204,15 +204,25 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
             if (path.equals("/api/orders") || path.equals("/api/sales/orders")) {
                 return isPublicTableOrderLookup(queryParams);
             }
+
+            // VNPay IPN server-to-server & Verify Return URL (bảo vệ bằng chữ ký HMAC-SHA512)
+            if (path.equals("/api/payments/vnpay/ipn")
+                    || path.equals("/api/sales/payments/vnpay/ipn")
+                    || path.equals("/api/payments/vnpay/verify-return")
+                    || path.equals("/api/sales/payments/vnpay/verify-return")) {
+                return true;
+            }
         }
 
-        // Public QR Ordering & Promotion check endpoints
+        // Public QR Ordering & Promotion check & VNPay URL creation endpoints
         if (HttpMethod.POST.equals(method)) {
             if (path.equals("/api/orders")
                     || path.equals("/api/sales/orders")
                     || ORDER_ADD_ITEMS_PATTERN.matcher(path).matches()
                     || path.equals("/api/promotions/apply")
-                    || path.equals("/api/sales/promotions/apply")) {
+                    || path.equals("/api/sales/promotions/apply")
+                    || path.equals("/api/payments/vnpay/create-url")
+                    || path.equals("/api/sales/payments/vnpay/create-url")) {
                 return true;
             }
         }

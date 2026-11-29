@@ -105,3 +105,30 @@ jobs:
       - name: Tear down E2E PostgreSQL
         if: always()
         run: docker compose -f docker-compose.e2e.yml down -v
+
+  deploy-aws:
+    name: Deploy to AWS EC2
+    needs: e2e
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Deploy via SSH to AWS EC2
+        env:
+          AWS_HOST: ${{ secrets.AWS_HOST }}
+          AWS_USER: ${{ secrets.AWS_USER }}
+          AWS_SSH_KEY: ${{ secrets.AWS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$AWS_SSH_KEY" > ~/.ssh/aws_deploy_key
+          chmod 600 ~/.ssh/aws_deploy_key
+          ssh -o StrictHostKeyChecking=no -i ~/.ssh/aws_deploy_key "$AWS_USER@$AWS_HOST" '
+            set -e
+            cd ~/Smart-POS
+            git fetch origin main
+            git checkout main
+            git pull origin main
+            chmod +x update.sh
+            ./update.sh
+          '

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test tests/kds-timer.test.ts tests/priceCalculation.test.ts tests/tableUtils.test.ts tests/websocket-manager.test.ts tests/token-manager.test.ts tests/api-interceptor.test.ts tests/auth-routing.test.ts tests/role-gate-logic.test.ts"
+    "test": "node --experimental-strip-types --test tests/kds-timer.test.ts tests/priceCalculation.test.ts tests/tableUtils.test.ts tests/websocket-manager.test.ts tests/token-manager.test.ts tests/api-interceptor.test.ts tests/auth-routing.test.ts tests/role-gate-logic.test.ts tests/vietqr.test.ts tests/posOrderMerge.test.ts tests/vnpay-api.test.ts tests/workspace-nav.test.ts"
   },
   "dependencies": {
     "@stomp/stompjs": "^7.5.0",

@@ -1,6 +1,11 @@
 import { test, expect } from "../fixtures/authContexts";
-import { loginViaGateway, fetchOrderByCodeViaApi } from "../fixtures/apiHelper";
-import { SEED_USERS } from "../fixtures/constants";
+import {
+  clearActiveOrdersForTables,
+  fetchOrderByCodeViaApi,
+  loginViaGateway,
+  postJsonEnvelope,
+} from "../fixtures/apiHelper";
+import { SEED_USERS, uniqueSuffix } from "../fixtures/constants";
 import { MenuQrPage } from "../pages/MenuQrPage";
 import { CartPage } from "../pages/CartPage";
 
@@ -68,7 +73,17 @@ test.describe("Suite 2: Guest QR Ordering (/menu & /cart)", () => {
     expect(JSON.parse(saved!)).toHaveLength(1);
   });
 
-  test("E2E-QR-03 @P0: Submit new QR order returns 201 and clears table cart", async ({ page }) => {
+  test("E2E-QR-03 @P0: Submit new QR order returns 201 and clears table cart", async ({
+    page,
+    request,
+  }) => {
+    const adminToken = await loginViaGateway(
+      request,
+      SEED_USERS.admin.username,
+      SEED_USERS.admin.password
+    );
+    await clearActiveOrdersForTables(request, adminToken, [11]);
+
     const menuPage = new MenuQrPage(page);
     await menuPage.goto(11);
     await menuPage.openProductModal("Mì Cay Bò Mỹ");
@@ -129,10 +144,57 @@ test.describe("Suite 2: Guest QR Ordering (/menu & /cart)", () => {
     page,
     request,
   }) => {
+    const adminToken = await loginViaGateway(
+      request,
+      SEED_USERS.admin.username,
+      SEED_USERS.admin.password
+    );
+    await clearActiveOrdersForTables(request, adminToken, [12]);
+
+    // Ensure an unexpired, usage-exhausted voucher exists (independent of seed age)
+    const now = Date.now();
+    const toLocalIso = (ms: number) => new Date(ms).toISOString().slice(0, 19);
+    const exhaustedCode = `E2ELIM${uniqueSuffix()}`;
+    await postJsonEnvelope(
+      request,
+      "/api/sales/promotions",
+      {
+        code: exhaustedCode,
+        name: `E2E Exhausted ${exhaustedCode}`,
+        discountPercent: 30,
+        maxDiscountAmount: 80000,
+        minOrderAmount: 100000,
+        startDate: toLocalIso(now - 24 * 60 * 60 * 1000),
+        endDate: toLocalIso(now + 30 * 24 * 60 * 60 * 1000),
+        usageLimit: 1,
+        isActive: true,
+      },
+      adminToken
+    );
+    await postJsonEnvelope(
+      request,
+      "/api/sales/orders/instant-checkout",
+      {
+        orderType: "TAKEAWAY",
+        promotionCode: exhaustedCode,
+        paymentMethod: "CASH",
+        items: [
+          {
+            productId: 6,
+            name: "Cà Phê Sữa Đá",
+            quantity: 3,
+            basePrice: 35000,
+            modifierTotal: 0,
+          },
+        ],
+      },
+      adminToken
+    );
+
     const menuPage = new MenuQrPage(page);
     await menuPage.goto(12);
 
-    // 75k + 25k = 100k (meets minOrderAmount 100k of LIMITED10 & 50k of OPENING)
+    // 75k + 25k = 100k (meets minOrderAmount 100k of exhaustedCode & 50k of OPENING)
     await menuPage.openProductModal("Mì Cay Bò Mỹ");
     await menuPage.configureAndAddToCart({
       sizeName: "Cấp 1",
@@ -143,7 +205,7 @@ test.describe("Suite 2: Guest QR Ordering (/menu & /cart)", () => {
     const cartPage = new CartPage(page);
 
     // 1. Exhausted voucher
-    await cartPage.applyPromo("LIMITED10");
+    await cartPage.applyPromo(exhaustedCode);
     await expect(page.getByText(/đạt giới hạn số lượt sử dụng/i)).toBeVisible();
 
     // 2. Inactive / expired voucher

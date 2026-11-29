@@ -24,6 +24,21 @@ import {
 import type { PromotionResponse, PromotionCreateRequest } from "@/lib/types/sales";
 import { formatCurrency } from "@/components/pos/OrderDetailModal";
 
+function createDefaultFormData(): PromotionCreateRequest {
+  const now = Date.now();
+  return {
+    code: "",
+    name: "",
+    discountPercent: 10,
+    maxDiscountAmount: 50000,
+    minOrderAmount: 100000,
+    startDate: new Date(now).toISOString().slice(0, 10) + "T00:00",
+    endDate: new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + "T23:59",
+    usageLimit: 100,
+    isActive: true,
+  };
+}
+
 export default function AdminPromotionsPage() {
   const [promotions, setPromotions] = useState<PromotionResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -34,17 +49,7 @@ export default function AdminPromotionsPage() {
   // Modal tạo mới
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [formData, setFormData] = useState<PromotionCreateRequest>({
-    code: "",
-    name: "",
-    discountPercent: 10,
-    maxDiscountAmount: 50000,
-    minOrderAmount: 100000,
-    startDate: new Date().toISOString().slice(0, 10) + "T00:00",
-    endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + "T23:59",
-    usageLimit: 100,
-    isActive: true,
-  });
+  const [formData, setFormData] = useState<PromotionCreateRequest>(() => createDefaultFormData());
 
   const toast = useToast();
 
@@ -65,8 +70,28 @@ export default function AdminPromotionsPage() {
   };
 
   useEffect(() => {
-    loadData();
-  }, []);
+    let ignore = false;
+    fetchPromotions()
+      .then((data) => {
+        if (!ignore) {
+          setPromotions(data || []);
+          setIsLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (!ignore) {
+          console.error("Lỗi khi tải danh sách khuyến mãi:", err);
+          toast.error(
+            "Lỗi tải dữ liệu",
+            err instanceof Error ? err.message : "Không thể tải danh sách khuyến mãi"
+          );
+          setIsLoading(false);
+        }
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [toast]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -125,17 +150,7 @@ export default function AdminPromotionsPage() {
       setIsCreateModalOpen(false);
       toast.success("Tạo mã khuyến mãi thành công!", `Mã ${created.code} đã sẵn sàng áp dụng.`);
       // Reset form
-      setFormData({
-        code: "",
-        name: "",
-        discountPercent: 10,
-        maxDiscountAmount: 50000,
-        minOrderAmount: 100000,
-        startDate: new Date().toISOString().slice(0, 10) + "T00:00",
-        endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + "T23:59",
-        usageLimit: 100,
-        isActive: true,
-      });
+      setFormData(createDefaultFormData());
     } catch (err) {
       toast.error("Lỗi khi tạo mã", err instanceof Error ? err.message : "Không thể tạo mã khuyến mãi");
     } finally {
@@ -298,7 +313,7 @@ export default function AdminPromotionsPage() {
                     <Tag size={36} className="mx-auto text-gray-300 mb-2" />
                     <p className="font-semibold text-gray-600">Chưa có mã khuyến mãi nào</p>
                     <p className="text-xs text-gray-400 mt-0.5">
-                      Bấm "+ Tạo mã voucher mới" để phát hành chương trình giảm giá.
+                      Bấm &quot;+ Tạo mã voucher mới&quot; để phát hành chương trình giảm giá.
                     </p>
                   </td>
                 </tr>

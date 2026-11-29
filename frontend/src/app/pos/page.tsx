@@ -1,19 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LayoutGrid,
   ReceiptText,
   RefreshCw,
   X,
-  History,
   Search,
   Printer,
   CheckCircle2,
   Clock,
   User,
-  ChefHat,
-  UtensilsCrossed,
 } from "lucide-react";
 import InvoicePanel, {
   type MenuItem,
@@ -21,32 +18,38 @@ import InvoicePanel, {
 } from "@/components/pos/InvoicePanel";
 import PosItemModal, { type PosItemSelection } from "@/components/pos/PosItemModal";
 import type { ProductDetailResponse } from "@/lib/types/menu";
-import PaymentQRModal from "@/components/pos/PaymentQRModal";
+import PaymentQRModal, { type PaymentConfirmationPayload } from "@/components/pos/PaymentQRModal";
 import TableMap, { type RestaurantTable } from "@/components/pos/TableMap";
 import TopHeader from "@/components/layout/TopHeader";
 import WorkspaceSidebar, { type WorkspaceNavItem } from "@/components/layout/WorkspaceSidebar";
 import StatusBadge from "@/components/ui/StatusBadge";
 import { useToast } from "@/components/ui/ToastProvider";
-import { useAuth } from "@/lib/auth-context";
+import { POS_SIDEBAR_TABS } from "@/lib/workspace-nav";
 import OrderDetailModal, { formatCurrency } from "@/components/pos/OrderDetailModal";
 import {
   fetchMenu,
   fetchOrders,
   createOrder,
   checkoutOrder,
-  addItemsToOrder,
-  completeOrder,
-  updateOrderPayment,
+  instantCheckoutOrder,
+  syncOrderItems,
   cancelOrder,
+  fetchPaymentSettings,
+  createVnPayPaymentUrl,
 } from "@/lib/api";
 import { wsManager } from "@/lib/websocket";
+import {
+  hasUnsavedOrderChanges,
+  mergeOrdersAfterSync,
+} from "@/lib/utils/posOrderMerge";
 import type {
   OrderResponse,
   OrderItemResponse,
-  PaymentMethod,
   CustomerResponse,
   ApplyPromotionResponse,
   OrderStatus,
+  PaymentSettingsResponse,
+  VnPayCreateResponse,
 } from "@/lib/types/sales";
 
 const TOTAL_TABLES_COUNT = 20;
@@ -111,6 +114,16 @@ export default function PosPage() {
   const [backendOrdersByTable, setBackendOrdersByTable] = useState<
     Record<string, OrderResponse>
   >({});
+  const ordersByTableRef = useRef<Record<string, OrderItem[]>>({});
+  const backendOrdersRef = useRef<Record<string, OrderResponse>>({});
+
+  useEffect(() => {
+    ordersByTableRef.current = ordersByTable;
+  }, [ordersByTable]);
+
+  useEffect(() => {
+    backendOrdersRef.current = backendOrdersByTable;
+  }, [backendOrdersByTable]);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
@@ -119,6 +132,7 @@ export default function PosPage() {
     useState<ProductDetailResponse | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSendingToKitchen, setIsSendingToKitchen] = useState(false);
+  const [paymentSettings, setPaymentSettings] = useState<PaymentSettingsResponse | null>(null);
 
   // Lịch sử hóa đơn
   const [completedOrders, setCompletedOrders] = useState<OrderResponse[]>([]);
@@ -136,13 +150,27 @@ export default function PosPage() {
     pointsDiscountAmount: number;
     finalTotal: number;
   } | null>(null);
+  const [vnpayPendingSession, setVnpayPendingSession] = useState<{
+    orderId: number;
+    tableId: string;
+    tableName: string;
+    amount: number;
+    orderCode: string;
+  } | null>(null);
 
   const toast = useToast();
-  const { hasPermission } = useAuth();
 
-  // 1. Tải thực đơn từ Catalog Service
+  // 1. Tải thực đơn & cấu hình thanh toán VietQR
   useEffect(() => {
     let active = true;
+    fetchPaymentSettings()
+      .then((settings) => {
+        if (active) setPaymentSettings(settings);
+      })
+      .catch(() => {
+        // Fallback: modal sẽ tự tải lại khi mở
+      });
+
     fetchMenu()
       .then((categories) => {
         if (categories && categories.length > 0) {
@@ -196,26 +224,30 @@ export default function PosPage() {
         }
       }
 
+      const prevBackend = backendOrdersRef.current;
+      const prevOrders = ordersByTableRef.current;
+      const mergedOrders = mergeOrdersAfterSync(
+        prevOrders,
+        prevBackend,
+        newOrdersByTable,
+        newBackendOrdersByTable
+      );
+
+      backendOrdersRef.current = newBackendOrdersByTable;
+      ordersByTableRef.current = mergedOrders;
       setBackendOrdersByTable(newBackendOrdersByTable);
+      setOrdersByTable(mergedOrders);
 
       setTables((currentTables) =>
         currentTables.map((t) => ({
           ...t,
           status:
             occupiedTableIds.has(t.id) ||
-            (newOrdersByTable[t.id] && newOrdersByTable[t.id].length > 0)
+            (mergedOrders[t.id] && mergedOrders[t.id].length > 0)
               ? "occupied"
               : "empty",
         }))
       );
-
-      setOrdersByTable((prev) => {
-        const updated = { ...prev };
-        for (const [tableId, items] of Object.entries(newOrdersByTable)) {
-          updated[tableId] = items;
-        }
-        return updated;
-      });
     } catch (err) {
       console.warn("Chưa thể kết nối tới Sales Service hoặc danh sách đơn trống:", err);
     }
@@ -232,8 +264,12 @@ export default function PosPage() {
   }, []);
 
   useEffect(() => {
-    loadActiveOrders();
-    loadCompletedOrders();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      void loadActiveOrders();
+      void loadCompletedOrders();
+    });
 
     // Subscribe WebSocket sự kiện đơn hàng thời gian thực (< 100ms)
     const unsubscribe = wsManager.subscribe("/topic/orders", () => {
@@ -250,10 +286,68 @@ export default function PosPage() {
     }, 60000);
 
     return () => {
+      active = false;
       unsubscribe();
       clearInterval(interval);
     };
   }, [loadActiveOrders, loadCompletedOrders, activeView]);
+
+  const clearPaidTableState = useCallback((paidTableId: string) => {
+    setOrdersByTable((currentOrders) => {
+      const next = { ...currentOrders, [paidTableId]: [] };
+      ordersByTableRef.current = next;
+      return next;
+    });
+    setBackendOrdersByTable((prev) => {
+      const next = { ...prev };
+      delete next[paidTableId];
+      backendOrdersRef.current = next;
+      return next;
+    });
+    setTables((currentTables) =>
+      currentTables.map((table) =>
+        table.id === paidTableId ? { ...table, status: "empty" } : table
+      )
+    );
+    setIsPaymentModalOpen(false);
+    setSelectedTableId((current) => (current === paidTableId ? null : current));
+    setPendingPaymentData(null);
+  }, []);
+
+  // Poll nhẹ & tự động đóng modal khi khách hoàn tất VNPay (WebSocket / IPN / Return)
+  useEffect(() => {
+    if (!isPaymentModalOpen || !vnpayPendingSession) return;
+
+    const completed = completedOrders.find(
+      (o) => o.id === vnpayPendingSession.orderId && o.status === "COMPLETED"
+    );
+    if (completed) {
+      const timer = setTimeout(() => {
+        clearPaidTableState(vnpayPendingSession.tableId);
+        toast.success(
+          `Thanh toán VNPay thành công ${vnpayPendingSession.tableName}!`,
+          `Đơn hàng #${completed.orderCode} đã hoàn tất (${vnpayPendingSession.amount.toLocaleString("vi-VN")}đ) và tự động trừ kho nguyên liệu.`
+        );
+        setVnpayPendingSession(null);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+
+    const pollTimer = setInterval(() => {
+      void loadActiveOrders();
+      void loadCompletedOrders();
+    }, 3000);
+
+    return () => clearInterval(pollTimer);
+  }, [
+    isPaymentModalOpen,
+    vnpayPendingSession,
+    completedOrders,
+    clearPaidTableState,
+    loadActiveOrders,
+    loadCompletedOrders,
+    toast,
+  ]);
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
@@ -428,10 +522,15 @@ export default function PosPage() {
         await cancelOrder(existingBackendOrder.id);
       }
 
-      setOrdersByTable((prev) => ({ ...prev, [cancelledTableId]: [] }));
+      setOrdersByTable((prev) => {
+        const next = { ...prev, [cancelledTableId]: [] };
+        ordersByTableRef.current = next;
+        return next;
+      });
       setBackendOrdersByTable((prev) => {
         const next = { ...prev };
         delete next[cancelledTableId];
+        backendOrdersRef.current = next;
         return next;
       });
 
@@ -456,7 +555,22 @@ export default function PosPage() {
     }
   };
 
-  // Gửi đơn hàng chưa thanh toán xuống cho Bếp (KDS) chế biến
+  const buildCreateItemsPayload = (items: OrderItem[]) =>
+    items.map((item) => {
+      const numericId = item.productId || parseInt(item.menuItemId, 10);
+      return {
+        productId: !isNaN(numericId) ? numericId : 1,
+        variantId: item.variantId,
+        modifierOptionIds: item.modifierOptionIds,
+        name: item.name,
+        quantity: item.quantity,
+        basePrice: item.price,
+        toppings: item.toppings,
+        note: item.note,
+      };
+    });
+
+  // Gửi đơn hàng hoặc đồng bộ thay đổi món xuống cho Bếp (KDS)
   const handleSendToKitchen = async () => {
     if (!selectedTableId) return;
     const currentItems = ordersByTable[selectedTableId] || [];
@@ -469,27 +583,14 @@ export default function PosPage() {
     try {
       const tableNumber = getTableNumberOnly(selectedTableId);
       const existingBackendOrder = backendOrdersByTable[selectedTableId];
-
-      const createItems = currentItems.map((item) => {
-        const numericId = item.productId || parseInt(item.menuItemId, 10);
-        return {
-          productId: !isNaN(numericId) ? numericId : 1,
-          variantId: item.variantId,
-          modifierOptionIds: item.modifierOptionIds,
-          name: item.name,
-          quantity: item.quantity,
-          basePrice: item.price,
-          toppings: item.toppings,
-          note: item.note,
-        };
-      });
+      const createItems = buildCreateItemsPayload(currentItems);
 
       let updatedOrder: OrderResponse;
       if (existingBackendOrder) {
-        updatedOrder = await addItemsToOrder(existingBackendOrder.id, createItems);
+        updatedOrder = await syncOrderItems(existingBackendOrder.id, createItems);
         toast.success(
-          `Đã bổ sung món vào đơn #${updatedOrder.orderCode}!`,
-          `${selectedTable?.name} (${createItems.length} món) đã được cập nhật sang KDS.`
+          `Đã cập nhật món cho đơn #${updatedOrder.orderCode}!`,
+          `${selectedTable?.name} (${createItems.length} món) đã được đồng bộ sang KDS.`
         );
       } else {
         updatedOrder = await createOrder({
@@ -503,10 +604,17 @@ export default function PosPage() {
         );
       }
 
-      setBackendOrdersByTable((prev) => ({
-        ...prev,
-        [selectedTableId]: updatedOrder,
-      }));
+      const syncedPosItems = (updatedOrder.items || []).map(mapBackendItemToPosItem);
+      setOrdersByTable((prev) => {
+        const next = { ...prev, [selectedTableId]: syncedPosItems };
+        ordersByTableRef.current = next;
+        return next;
+      });
+      setBackendOrdersByTable((prev) => {
+        const next = { ...prev, [selectedTableId]: updatedOrder };
+        backendOrdersRef.current = next;
+        return next;
+      });
 
       await loadActiveOrders();
     } catch (err) {
@@ -533,84 +641,117 @@ export default function PosPage() {
     setIsPaymentModalOpen(true);
   };
 
-  // Thanh toán thực tế: Gọi API Sales Service, Áp dụng Loyalty/Voucher & Trừ kho tự động
-  const handlePaymentSuccess = async (method: "CASH" | "VIETQR") => {
+  const syncPendingOrderIfNeeded = async (
+    paidTableId: string,
+    existingBackendOrder: OrderResponse | undefined,
+    currentItems: OrderItem[]
+  ) => {
+    if (existingBackendOrder && currentItems.length > 0 && hasUnsavedOrderChanges(currentItems, existingBackendOrder)) {
+      const syncedOrder = await syncOrderItems(
+        existingBackendOrder.id,
+        buildCreateItemsPayload(currentItems)
+      );
+      const syncedItems = (syncedOrder.items || []).map(mapBackendItemToPosItem);
+      setOrdersByTable((prev) => {
+        const next = { ...prev, [paidTableId]: syncedItems };
+        ordersByTableRef.current = next;
+        return next;
+      });
+      setBackendOrdersByTable((prev) => {
+        const next = { ...prev, [paidTableId]: syncedOrder };
+        backendOrdersRef.current = next;
+        return next;
+      });
+    }
+  };
+
+  // Khởi tạo URL VNPay từ quầy POS (tạo đơn PENDING hoặc gắn vào đơn sẵn có rồi mở cổng VNPay)
+  const handleStartVnPayPayment = async (bankCode?: string): Promise<VnPayCreateResponse | void> => {
     if (!selectedTableId) return;
 
     const paidTableId = selectedTableId;
     const paidTableName = selectedTable?.name ?? "Bàn";
-    const paymentMethod: PaymentMethod = method === "VIETQR" ? "VIETQR" : "CASH";
+    const existingBackendOrder = backendOrdersByTable[paidTableId];
+    const currentItems = ordersByTable[paidTableId] || [];
+
+    await syncPendingOrderIfNeeded(paidTableId, existingBackendOrder, currentItems);
+
+    const returnUrl =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/payment/vnpay-return`
+        : undefined;
+
+    const res = await createVnPayPaymentUrl({
+      orderId: existingBackendOrder?.id,
+      tableNumber: existingBackendOrder ? undefined : getTableNumberOnly(paidTableId),
+      orderType: existingBackendOrder ? undefined : "DINE_IN",
+      items: existingBackendOrder ? undefined : buildCreateItemsPayload(currentItems),
+      customerId: pendingPaymentData?.customer?.id,
+      customerPhone: pendingPaymentData?.customer?.phone,
+      promotionCode: pendingPaymentData?.promotion?.code,
+      pointsToRedeem: pendingPaymentData?.pointsToRedeem,
+      bankCode,
+      returnUrl,
+    });
+
+    setVnpayPendingSession({
+      orderId: res.orderId,
+      tableId: paidTableId,
+      tableName: paidTableName,
+      amount: Number(res.amount ?? pendingPaymentData?.finalTotal ?? selectedTotal),
+      orderCode: res.orderCode,
+    });
+
+    await loadActiveOrders();
+    return res;
+  };
+
+  // Thanh toán thực tế: 1-step atomic cho bàn mới, tự đồng bộ món thay đổi nếu đã gửi bếp
+  const handlePaymentSuccess = async (payload: PaymentConfirmationPayload) => {
+    if (!selectedTableId) return;
+
+    const paidTableId = selectedTableId;
+    const paidTableName = selectedTable?.name ?? "Bàn";
 
     try {
       const existingBackendOrder = backendOrdersByTable[paidTableId];
+      const currentItems = ordersByTable[paidTableId] || [];
       const finalPayAmount = pendingPaymentData?.finalTotal ?? selectedTotal;
 
       let orderCode = "";
       if (existingBackendOrder) {
+        await syncPendingOrderIfNeeded(paidTableId, existingBackendOrder, currentItems);
         const checkoutRes = await checkoutOrder(existingBackendOrder.id, {
-          paymentMethod,
+          paymentMethod: payload.paymentMethod,
           customerId: pendingPaymentData?.customer?.id,
           customerPhone: pendingPaymentData?.customer?.phone,
           promotionCode: pendingPaymentData?.promotion?.code,
           pointsToRedeem: pendingPaymentData?.pointsToRedeem,
+          cashReceived: payload.cashReceived,
+          transactionRef: payload.transactionRef,
+          paymentNote: payload.paymentNote,
         });
         orderCode = checkoutRes.orderCode;
-      } else {
+      } else if (currentItems.length > 0) {
         const tableNumber = getTableNumberOnly(paidTableId);
-        const currentItems = ordersByTable[paidTableId] || [];
-
-        if (currentItems.length > 0) {
-          const createItems = currentItems.map((item) => {
-            const numericId = item.productId || parseInt(item.menuItemId, 10);
-            return {
-              productId: !isNaN(numericId) ? numericId : 1,
-              variantId: item.variantId,
-              modifierOptionIds: item.modifierOptionIds,
-              name: item.name,
-              quantity: item.quantity,
-              basePrice: item.price,
-              toppings: item.toppings,
-              note: item.note,
-            };
-          });
-
-          const created = await createOrder({
-            tableNumber,
-            orderType: "DINE_IN",
-            customerId: pendingPaymentData?.customer?.id,
-            customerPhone: pendingPaymentData?.customer?.phone,
-            promotionCode: pendingPaymentData?.promotion?.code,
-            pointsToRedeem: pendingPaymentData?.pointsToRedeem,
-            items: createItems,
-          });
-
-          const checkoutRes = await checkoutOrder(created.id, {
-            paymentMethod,
-            customerId: pendingPaymentData?.customer?.id,
-            customerPhone: pendingPaymentData?.customer?.phone,
-            promotionCode: pendingPaymentData?.promotion?.code,
-            pointsToRedeem: pendingPaymentData?.pointsToRedeem,
-          });
-          orderCode = checkoutRes.orderCode;
-        }
+        const instantRes = await instantCheckoutOrder({
+          tableNumber,
+          orderType: "DINE_IN",
+          customerId: pendingPaymentData?.customer?.id,
+          customerPhone: pendingPaymentData?.customer?.phone,
+          promotionCode: pendingPaymentData?.promotion?.code,
+          pointsToRedeem: pendingPaymentData?.pointsToRedeem,
+          items: buildCreateItemsPayload(currentItems),
+          paymentMethod: payload.paymentMethod,
+          cashReceived: payload.cashReceived,
+          transactionRef: payload.transactionRef,
+          paymentNote: payload.paymentNote,
+        });
+        orderCode = instantRes.orderCode;
       }
 
-      setOrdersByTable((currentOrders) => ({ ...currentOrders, [paidTableId]: [] }));
-      setBackendOrdersByTable((prev) => {
-        const next = { ...prev };
-        delete next[paidTableId];
-        return next;
-      });
-
-      setTables((currentTables) =>
-        currentTables.map((table) =>
-          table.id === paidTableId ? { ...table, status: "empty" } : table
-        )
-      );
-
-      setIsPaymentModalOpen(false);
-      setSelectedTableId(null);
-      setPendingPaymentData(null);
+      clearPaidTableState(paidTableId);
+      setVnpayPendingSession(null);
 
       toast.success(
         `Thanh toán thành công ${paidTableName}!`,
@@ -641,7 +782,10 @@ export default function PosPage() {
   }, [completedOrders, historySearch]);
 
   const totalHistoryRevenue = useMemo(
-    () => completedOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0),
+    () =>
+      completedOrders
+        .filter((o) => o.paymentStatus !== "REFUNDED")
+        .reduce((sum, o) => sum + (o.totalAmount || 0), 0),
     [completedOrders]
   );
 
@@ -655,43 +799,30 @@ export default function PosPage() {
     return result;
   }, [backendOrdersByTable]);
 
-  // Thanh điều hướng thanh bên tùy biến cho Thu ngân
-  const posSidebarItems: WorkspaceNavItem[] = [
-    {
-      id: "tables",
-      label: "Sơ đồ bàn (POS)",
+  // Thanh điều hướng thanh bên tùy biến cho Thu ngân (chỉ giữ chức năng nội bộ)
+  const posSidebarItems: WorkspaceNavItem[] = POS_SIDEBAR_TABS.map((tab) => {
+    if (tab.id === "history") {
+      return {
+        id: tab.id,
+        label: tab.label,
+        icon: ReceiptText,
+        active: activeView === "history",
+        badge: completedOrders.length > 0 ? completedOrders.length : undefined,
+        onClick: () => {
+          setActiveView("history");
+          loadCompletedOrders();
+        },
+      };
+    }
+
+    return {
+      id: tab.id,
+      label: tab.label,
       icon: LayoutGrid,
       active: activeView === "tables",
       onClick: () => setActiveView("tables"),
-    },
-    {
-      id: "history",
-      label: "Lịch sử hóa đơn",
-      icon: ReceiptText,
-      active: activeView === "history",
-      badge: completedOrders.length > 0 ? completedOrders.length : undefined,
-      onClick: () => {
-        setActiveView("history");
-        loadCompletedOrders();
-      },
-    },
-    ...(hasPermission("KDS_VIEW")
-      ? [
-          {
-            id: "kds",
-            label: "Màn hình bếp (KDS)",
-            icon: ChefHat,
-            href: "/kds",
-          },
-        ]
-      : []),
-    {
-      id: "menu",
-      label: "Thực đơn món (QR)",
-      icon: UtensilsCrossed,
-      href: "/menu",
-    },
-  ];
+    };
+  });
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-slate-50 text-slate-900">
@@ -701,42 +832,6 @@ export default function PosPage() {
         showPortalLink={true}
         rightContent={
           <div className="flex items-center gap-3">
-            {/* Chuyển chế độ Sơ đồ bàn vs Lịch sử hóa đơn */}
-            <div className="flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200">
-              <button
-                type="button"
-                onClick={() => setActiveView("tables")}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                  activeView === "tables"
-                    ? "bg-white text-orange-600 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <LayoutGrid size={14} />
-                <span>Sơ đồ bàn</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveView("history");
-                  loadCompletedOrders();
-                }}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                  activeView === "history"
-                    ? "bg-white text-orange-600 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <History size={14} />
-                <span>Lịch sử hóa đơn</span>
-                {completedOrders.length > 0 && (
-                  <span className="rounded-full bg-orange-100 text-orange-700 px-1.5 py-0.2 text-[10px] font-extrabold">
-                    {completedOrders.length}
-                  </span>
-                )}
-              </button>
-            </div>
-
             <button
               type="button"
               onClick={handleManualRefresh}
@@ -757,7 +852,7 @@ export default function PosPage() {
 
       <div className="flex flex-1 min-h-0 overflow-hidden">
         <WorkspaceSidebar
-          defaultCollapsed={true}
+          defaultCollapsed={false}
           items={posSidebarItems}
           title="Thu ngân"
         />
@@ -834,6 +929,10 @@ export default function PosPage() {
                     menuItems={menuItems}
                     orderStatus={backendOrdersByTable[selectedTable.id]?.status}
                     orderCode={backendOrdersByTable[selectedTable.id]?.orderCode}
+                    hasUnsavedChanges={hasUnsavedOrderChanges(
+                      selectedOrder,
+                      backendOrdersByTable[selectedTable.id]
+                    )}
                     onAddItem={handleAddItem}
                     onSelectItem={handleSelectItem}
                     onChangeQuantity={handleChangeQuantity}
@@ -898,6 +997,11 @@ export default function PosPage() {
                       <tr key={order.id} className="hover:bg-orange-50/40 transition">
                         <td className="py-3 px-4 font-bold text-slate-900">
                           #{order.orderCode}
+                          {order.paymentStatus === "REFUNDED" && (
+                            <span className="ml-1.5 inline-block rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                              Đã hoàn tiền
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 px-4 font-semibold text-slate-800">
                           {order.tableNumber ? `Bàn ${order.tableNumber}` : "Mang về"}
@@ -905,7 +1009,7 @@ export default function PosPage() {
                         <td className="py-3 px-4 text-slate-500">
                           <span className="flex items-center gap-1">
                             <Clock size={12} className="text-slate-400" />
-                            {new Date(order.createdAt).toLocaleString("vi-VN")}
+                            {new Date(order.paidAt || order.createdAt).toLocaleString("vi-VN")}
                           </span>
                         </td>
                         <td className="py-3 px-4">
@@ -924,10 +1028,20 @@ export default function PosPage() {
                             className={`rounded-full px-2 py-0.5 font-bold text-[10px] ${
                               order.paymentMethod === "VIETQR"
                                 ? "bg-blue-50 text-blue-700 border border-blue-200"
+                                : order.paymentMethod === "VNPAY"
+                                ? "bg-sky-50 text-sky-700 border border-sky-200"
+                                : order.paymentMethod === "CREDIT_CARD"
+                                ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
                                 : "bg-emerald-50 text-emerald-700 border border-emerald-200"
                             }`}
                           >
-                            {order.paymentMethod === "VIETQR" ? "VietQR" : "Tiền mặt"}
+                            {order.paymentMethod === "VIETQR"
+                              ? "VietQR"
+                              : order.paymentMethod === "VNPAY"
+                              ? "VNPay"
+                              : order.paymentMethod === "CREDIT_CARD"
+                              ? "Thẻ POS"
+                              : "Tiền mặt"}
                           </span>
                         </td>
                         <td className="py-3 px-4">
@@ -979,11 +1093,18 @@ export default function PosPage() {
         isOpen={isPaymentModalOpen}
         table={selectedTable}
         total={pendingPaymentData?.finalTotal ?? selectedTotal}
+        orderCode={selectedTable ? backendOrdersByTable[selectedTable.id]?.orderCode : undefined}
+        paymentSettings={paymentSettings}
         onClose={() => {
           setIsPaymentModalOpen(false);
           setPendingPaymentData(null);
+          setVnpayPendingSession(null);
         }}
         onPaymentSuccess={handlePaymentSuccess}
+        onStartVnPay={handleStartVnPayPayment}
+        onCheckVnPayStatus={async () => {
+          await Promise.all([loadActiveOrders(), loadCompletedOrders()]);
+        }}
       />
 
       <OrderDetailModal
@@ -992,6 +1113,10 @@ export default function PosPage() {
         onClose={() => {
           setIsDetailModalOpen(false);
           setSelectedDetailOrder(null);
+        }}
+        onOrderUpdated={(updated) => {
+          setSelectedDetailOrder(updated);
+          void loadCompletedOrders();
         }}
       />
     </div>

@@ -6,7 +6,7 @@ echo "   SMART POS & KDS - CẬP NHẬT TÍNH NĂNG MỚI (UPDATE)"
 echo "=========================================================="
 
 echo "[1/3] Đang kéo mã nguồn mới nhất từ GitHub..."
-git pull origin hbao || git pull
+git pull
 
 echo "[2/3] Đang tự động build và áp dụng các cập nhật..."
 docker compose -f docker-compose.prod.yml up -d --build

@@ -1,29 +1,102 @@
 "use client";
 
-import React, { useRef } from "react";
-import { X, Printer, CheckCircle2, Clock, MapPin, Receipt, User, Tag, Sparkles } from "lucide-react";
-import type { OrderResponse } from "@/lib/types/sales";
+import React, { useRef, useState } from "react";
+import {
+  X,
+  Printer,
+  CheckCircle2,
+  Clock,
+  MapPin,
+  Receipt,
+  User,
+  Tag,
+  Sparkles,
+  RotateCcw,
+  AlertTriangle,
+} from "lucide-react";
+import type { OrderResponse, PaymentMethod } from "@/lib/types/sales";
+import { refundOrder } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { useToast } from "@/components/ui/ToastProvider";
 
 interface OrderDetailModalProps {
   order: OrderResponse | null;
   isOpen: boolean;
   onClose: () => void;
+  onOrderUpdated?: (updated: OrderResponse) => void;
 }
 
 export const formatCurrency = (amount?: number | null) =>
   amount !== undefined && amount !== null ? `${amount.toLocaleString("vi-VN")}đ` : "0đ";
 
+function formatPaymentMethodLabel(method?: PaymentMethod | null): string {
+  switch (method) {
+    case "VIETQR":
+      return "VietQR / Chuyển khoản";
+    case "CREDIT_CARD":
+      return "Thẻ (POS)";
+    case "VNPAY":
+      return "VNPay";
+    case "CASH":
+      return "Tiền mặt";
+    default:
+      return "Chưa thanh toán";
+  }
+}
+
 export default function OrderDetailModal({
   order,
   isOpen,
   onClose,
+  onOrderUpdated,
 }: OrderDetailModalProps) {
   const receiptRef = useRef<HTMLDivElement>(null);
+  const { hasPermission } = useAuth();
+  const toast = useToast();
+
+  const [showRefundDialog, setShowRefundDialog] = useState(false);
+  const [refundReason, setRefundReason] = useState("");
+  const [restoreInventory, setRestoreInventory] = useState(false);
+  const [isRefunding, setIsRefunding] = useState(false);
 
   if (!isOpen || !order) return null;
 
+  const canRefund =
+    order.status === "COMPLETED" &&
+    order.paymentStatus === "PAID" &&
+    hasPermission("ADMIN_DASHBOARD");
+
+  const effectivePaidAt = order.paidAt || order.createdAt;
+
+  const handleConfirmRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundReason.trim() || isRefunding) return;
+    setIsRefunding(true);
+    try {
+      const updated = await refundOrder(order.id, {
+        reason: refundReason.trim(),
+        restoreInventory,
+      });
+      toast.success(
+        "Hoàn tiền thành công",
+        `Đơn #${order.orderCode} đã chuyển sang trạng thái REFUNDED.`
+      );
+      setShowRefundDialog(false);
+      setRefundReason("");
+      setRestoreInventory(false);
+      onOrderUpdated?.(updated);
+    } catch (err) {
+      toast.error(
+        "Lỗi hoàn tiền",
+        err instanceof Error ? err.message : "Không thể hoàn tiền đơn hàng"
+      );
+    } finally {
+      setIsRefunding(false);
+    }
+  };
+
   const handlePrint = () => {
-    const printWindow = window.open("", "_blank", "width=480,height=700");
+    const printWindow = window.open("", "_blank", "width=420,height=720");
     if (!printWindow) {
       window.print();
       return;
@@ -32,19 +105,32 @@ export default function OrderDetailModal({
     const itemsHtml = (order.items || [])
       .map(
         (item) => `
-        <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 13px;">
-          <div>
-            <div style="font-weight: bold;">${item.name} x${item.quantity}</div>
-            ${item.toppings ? `<div style="font-size: 11px; color: #666;">+ ${item.toppings}</div>` : ""}
-            ${item.note ? `<div style="font-size: 11px; color: #888; font-style: italic;">* ${item.note}</div>` : ""}
+        <div class="item-row">
+          <div class="item-left">
+            <div class="item-name">${item.name} x${item.quantity}</div>
+            ${item.toppings ? `<div class="item-sub">+ ${item.toppings}</div>` : ""}
+            ${item.note ? `<div class="item-note">* ${item.note}</div>` : ""}
           </div>
-          <div style="font-weight: bold; white-space: nowrap;">
+          <div class="item-price">
             ${(item.subTotal || item.unitPrice * item.quantity).toLocaleString("vi-VN")}đ
           </div>
         </div>
       `
       )
       .join("");
+
+    const cashBlock =
+      order.paymentMethod === "CASH" && order.cashReceived != null
+        ? `
+          <div class="row"><span>Tiền khách đưa:</span><span>${formatCurrency(order.cashReceived)}</span></div>
+          <div class="row"><span>Tiền thối lại:</span><span>${formatCurrency(order.changeAmount ?? 0)}</span></div>
+        `
+        : "";
+
+    const refundNote =
+      order.paymentStatus === "REFUNDED"
+        ? `<div class="refund-banner">*** ĐÃ HOÀN TIỀN (REFUNDED) ***</div>`
+        : "";
 
     printWindow.document.write(`
       <!doctype html>
@@ -53,45 +139,68 @@ export default function OrderDetailModal({
           <meta charset="utf-8" />
           <title>Hóa đơn #${order.orderCode}</title>
           <style>
+            @page { size: 80mm auto; margin: 4mm; }
+            * { box-sizing: border-box; }
             body {
-              font-family: monospace, -apple-system, sans-serif;
-              padding: 20px;
-              color: #111;
-              font-size: 13px;
+              width: 72mm;
+              margin: 0 auto;
+              padding: 4mm 2mm;
+              font-family: "Courier New", monospace, sans-serif;
+              color: #000;
+              font-size: 12px;
               line-height: 1.4;
             }
             .text-center { text-align: center; }
-            .divider { border-top: 1px dashed #666; margin: 12px 0; }
-            .row { display: flex; justify-content: space-between; margin-bottom: 4px; }
-            .total { font-size: 16px; font-weight: bold; }
+            .divider { border-top: 1px dashed #333; margin: 8px 0; }
+            .row { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
+            .item-row { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 5px; }
+            .item-left { flex: 1; min-width: 0; }
+            .item-name { font-weight: bold; }
+            .item-sub { font-size: 11px; color: #444; }
+            .item-note { font-size: 11px; color: #555; font-style: italic; }
+            .item-price { font-weight: bold; white-space: nowrap; }
+            .total { font-size: 15px; font-weight: bold; }
+            .refund-banner {
+              text-align: center;
+              font-weight: bold;
+              border: 1px solid #000;
+              padding: 4px;
+              margin: 6px 0;
+            }
+            @media print {
+              body { width: 72mm; margin: 0; padding: 0; }
+            }
           </style>
         </head>
         <body>
           <div class="text-center">
-            <h2 style="margin: 0; font-size: 18px; text-transform: uppercase;">SMART POS RESTAURANT</h2>
-            <div style="font-size: 11px; color: #555; margin-top: 4px;">Chi nhánh chính - 0123.456.789</div>
-            <div style="font-weight: bold; margin-top: 8px;">PHIẾU THANH TOÁN</div>
+            <h2 style="margin: 0; font-size: 16px; text-transform: uppercase;">SMART POS RESTAURANT</h2>
+            <div style="font-size: 11px; margin-top: 2px;">Chi nhánh chính - Hotline: 0123.456.789</div>
+            <div style="font-weight: bold; margin-top: 6px; font-size: 13px;">PHIẾU THANH TOÁN (K80)</div>
           </div>
+          ${refundNote}
           <div class="divider"></div>
           <div class="row"><span>Mã đơn:</span><strong>#${order.orderCode}</strong></div>
           <div class="row"><span>Số bàn:</span><strong>${order.tableNumber || "Mang về"}</strong></div>
-          <div class="row"><span>Thời gian:</span><span>${new Date(order.createdAt).toLocaleString("vi-VN")}</span></div>
-          <div class="row"><span>Phương thức:</span><strong>${order.paymentMethod === "VIETQR" ? "VietQR / Chuyển khoản" : "Tiền mặt"}</strong></div>
+          <div class="row"><span>Thanh toán:</span><span>${new Date(effectivePaidAt).toLocaleString("vi-VN")}</span></div>
+          <div class="row"><span>Phương thức:</span><strong>${formatPaymentMethodLabel(order.paymentMethod)}</strong></div>
+          ${order.transactionRef ? `<div class="row"><span>Mã tham chiếu:</span><span>${order.transactionRef}</span></div>` : ""}
           ${order.customerName || order.customerPhone ? `<div class="row"><span>Khách hàng:</span><span>${order.customerName || ""} (${order.customerPhone || ""})</span></div>` : ""}
           <div class="divider"></div>
-          <div style="margin-bottom: 8px; font-weight: bold;">CHI TIẾT MÓN:</div>
+          <div style="margin-bottom: 6px; font-weight: bold;">CHI TIẾT MÓN:</div>
           ${itemsHtml}
           <div class="divider"></div>
           <div class="row"><span>Tạm tính:</span><span>${formatCurrency(order.subtotal || order.totalAmount)}</span></div>
-          ${order.discountAmount ? `<div class="row" style="color: #c00;"><span>Giảm giá voucher ${order.promotionCode ? `(${order.promotionCode})` : ""}:</span><span>-${formatCurrency(order.discountAmount)}</span></div>` : ""}
-          ${order.pointsDiscountAmount ? `<div class="row" style="color: #c00;"><span>Giảm giá điểm thưởng:</span><span>-${formatCurrency(order.pointsDiscountAmount)}</span></div>` : ""}
+          ${order.discountAmount ? `<div class="row"><span>Giảm voucher ${order.promotionCode ? `(${order.promotionCode})` : ""}:</span><span>-${formatCurrency(order.discountAmount)}</span></div>` : ""}
+          ${order.pointsDiscountAmount ? `<div class="row"><span>Giảm điểm thưởng:</span><span>-${formatCurrency(order.pointsDiscountAmount)}</span></div>` : ""}
           <div class="divider"></div>
           <div class="row total">
             <span>TỔNG CỘNG:</span>
-            <span style="color: #e65100;">${formatCurrency(order.totalAmount)}</span>
+            <span>${formatCurrency(order.totalAmount)}</span>
           </div>
+          ${cashBlock}
           <div class="divider"></div>
-          <div class="text-center" style="font-size: 11px; color: #666; margin-top: 16px;">
+          <div class="text-center" style="font-size: 11px; margin-top: 10px;">
             Xin cảm ơn Quý khách & Hẹn gặp lại!
           </div>
         </body>
@@ -102,7 +211,7 @@ export default function OrderDetailModal({
     printWindow.focus();
     setTimeout(() => {
       printWindow.print();
-    }, 400);
+    }, 350);
   };
 
   return (
@@ -120,7 +229,7 @@ export default function OrderDetailModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex size-9 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-200 hover:text-slate-700 transition"
+            className="flex size-9 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-200 hover:text-slate-700 transition cursor-pointer"
           >
             <X size={18} />
           </button>
@@ -136,7 +245,7 @@ export default function OrderDetailModal({
                 {order.tableNumber ? `Bàn ${order.tableNumber}` : "Đơn mang về"}
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${
                   order.status === "COMPLETED"
@@ -153,20 +262,28 @@ export default function OrderDetailModal({
                   ? "Đã hủy"
                   : order.status}
               </span>
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
-                {order.paymentMethod === "VIETQR" ? "VietQR" : "Tiền mặt"}
+              {order.paymentStatus === "REFUNDED" && (
+                <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-bold text-rose-700">
+                  Đã hoàn tiền
+                </span>
+              )}
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                {formatPaymentMethodLabel(order.paymentMethod)}
               </span>
             </div>
           </div>
 
-          {/* Time & Customer Info */}
-          <div className="grid grid-cols-2 gap-3 text-xs text-slate-600">
+          {/* Time, Transaction Ref & Customer Info */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-600">
             <div className="flex items-center gap-1.5">
               <Clock className="size-3.5 text-slate-400 shrink-0" />
-              <span>{new Date(order.createdAt).toLocaleString("vi-VN")}</span>
+              <span>
+                {order.paidAt ? "TT lúc: " : ""}
+                {new Date(effectivePaidAt).toLocaleString("vi-VN")}
+              </span>
             </div>
             {order.customerPhone ? (
-              <div className="flex items-center gap-1.5 justify-end">
+              <div className="flex items-center gap-1.5 sm:justify-end">
                 <User className="size-3.5 text-orange-500 shrink-0" />
                 <span className="font-semibold text-slate-800">
                   {order.customerName ? `${order.customerName} · ` : ""}
@@ -174,7 +291,12 @@ export default function OrderDetailModal({
                 </span>
               </div>
             ) : (
-              <div className="text-right text-slate-400">Khách vãng lai</div>
+              <div className="sm:text-right text-slate-400">Khách vãng lai</div>
+            )}
+            {order.transactionRef && (
+              <div className="sm:col-span-2 text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-1.5 border border-slate-100">
+                Mã tham chiếu giao dịch: <strong className="font-mono text-slate-900">{order.transactionRef}</strong>
+              </div>
             )}
           </div>
 
@@ -241,28 +363,158 @@ export default function OrderDetailModal({
                 {formatCurrency(order.totalAmount)}
               </span>
             </div>
+
+            {order.paymentMethod === "CASH" && order.cashReceived != null && (
+              <div className="border-t border-dashed border-slate-200 pt-2 space-y-1 text-xs text-slate-600">
+                <div className="flex justify-between">
+                  <span>Tiền khách đưa</span>
+                  <span className="font-semibold tabular-nums">{formatCurrency(order.cashReceived)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Tiền thối lại</span>
+                  <span className="font-semibold tabular-nums">{formatCurrency(order.changeAmount ?? 0)}</span>
+                </div>
+              </div>
+            )}
           </div>
+
+          {/* Lịch sử giao dịch bảng payments (nếu có hoàn tiền hoặc nhiều lần ghi nhận) */}
+          {order.payments && order.payments.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Lịch sử giao dịch thanh toán
+              </p>
+              <div className="space-y-1.5">
+                {order.payments.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between rounded-lg border border-slate-100 bg-white px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <span className="font-bold text-slate-800">
+                        {p.status === "REFUNDED" ? "Hoàn tiền" : "Thu tiền"} • {formatPaymentMethodLabel(p.paymentMethod)}
+                      </span>
+                      {p.note && <p className="text-slate-500 mt-0.5">{p.note}</p>}
+                      {p.verifiedBy && (
+                        <p className="text-[11px] text-slate-400">
+                          Xác nhận bởi: {p.verifiedBy}
+                        </p>
+                      )}
+                    </div>
+                    <span
+                      className={`font-bold tabular-nums ${
+                        p.status === "REFUNDED" ? "text-rose-600" : "text-emerald-700"
+                      }`}
+                    >
+                      {formatCurrency(p.amount)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-end gap-3 border-t border-slate-100 bg-slate-50/70 p-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-100 transition"
-          >
-            Đóng
-          </button>
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-orange-700 transition cursor-pointer"
-          >
-            <Printer size={16} />
-            In lại hóa đơn
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 p-4">
+          <div>
+            {canRefund && (
+              <button
+                type="button"
+                onClick={() => setShowRefundDialog(true)}
+                className="flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700 hover:bg-rose-100 transition cursor-pointer"
+              >
+                <RotateCcw size={14} />
+                Hoàn tiền đơn hàng
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+            >
+              Đóng
+            </button>
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-orange-700 transition cursor-pointer"
+            >
+              <Printer size={16} />
+              In lại hóa đơn (K80)
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Dialog Xác nhận Hoàn tiền (Admin) */}
+      {showRefundDialog && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4">
+          <form
+            onSubmit={handleConfirmRefund}
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-rose-100 space-y-4"
+          >
+            <div className="flex items-center gap-3 text-rose-600">
+              <div className="flex size-10 items-center justify-center rounded-full bg-rose-100">
+                <AlertTriangle size={20} />
+              </div>
+              <div>
+                <h4 className="font-bold text-slate-900">Xác nhận hoàn tiền đơn #{order.orderCode}</h4>
+                <p className="text-xs text-slate-500">
+                  Số tiền hoàn: <strong>{formatCurrency(order.totalAmount)}</strong>
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="refund-reason">
+                Lý do hoàn tiền <span className="text-rose-600">*</span>
+              </label>
+              <textarea
+                id="refund-reason"
+                required
+                rows={3}
+                value={refundReason}
+                onChange={(e) => setRefundReason(e.target.value)}
+                placeholder="VD: Thu nhầm món / Khách trả món do sự cố bếp..."
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-rose-300"
+              />
+            </div>
+
+            <label className="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-800 border border-amber-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={restoreInventory}
+                onChange={(e) => setRestoreInventory(e.target.checked)}
+                className="mt-0.5 rounded text-rose-600"
+              />
+              <span>
+                Đánh dấu cần kiểm tra lại kho nguyên liệu (Lưu ý: nguyên liệu đã chế biến sẽ không tự cộng ngược vào tồn kho).
+              </span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowRefundDialog(false)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="submit"
+                disabled={!refundReason.trim() || isRefunding}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+              >
+                {isRefunding ? "Đang xử lý..." : "Xác nhận hoàn tiền"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

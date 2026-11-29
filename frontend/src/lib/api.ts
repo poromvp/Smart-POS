@@ -21,8 +21,6 @@ import type {
   RecipeResponse,
   ProductRecipeRequest,
   ProductSummaryResponse,
-  DeductInventoryRequest,
-  DeductInventoryResponse,
   LowStockAlertResponse,
   InventoryTransactionResponse,
   InventoryAdjustmentRequest,
@@ -47,6 +45,10 @@ import type {
   CreateOrderRequest,
   CreateOrderItemRequest,
   CheckoutOrderRequest,
+  InstantCheckoutRequest,
+  RefundOrderRequest,
+  PaymentSettingsResponse,
+  PaymentSettingsRequest,
   UpdateOrderStatusRequest,
   UpdatePaymentRequest,
   PageResponse,
@@ -58,6 +60,9 @@ import type {
   PromotionCreateRequest,
   ApplyPromotionRequest,
   ApplyPromotionResponse,
+  CreateVnPayUrlRequest,
+  VnPayCreateResponse,
+  VnPayCallbackResponse,
 } from "./types/sales.ts";
 
 export const API_BASE_URL =
@@ -321,19 +326,6 @@ export async function saveProductRecipe(
     body: JSON.stringify(data),
   });
   return handleResponse<RecipeResponse>(res);
-}
-
-// ==================== GIAI ĐOẠN 2.3: TRỪ KHO (INVENTORY DEDUCTION) ====================
-
-export async function deductInventory(
-  data: DeductInventoryRequest
-): Promise<DeductInventoryResponse> {
-  const res = await customFetch(`${API_BASE_URL}/inventory/deduct`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  return handleResponse<DeductInventoryResponse>(res);
 }
 
 // ==================== QUẢN LÝ THỰC ĐƠN & MÓN ĂN (CATALOG CRUD) ====================
@@ -770,6 +762,85 @@ export async function checkoutOrder(
     body: JSON.stringify(data),
   });
   return handleResponse<OrderResponse>(res);
+}
+
+export async function instantCheckoutOrder(
+  data: InstantCheckoutRequest
+): Promise<OrderResponse> {
+  const res = await customFetch(`${SALES_API_BASE_URL}/orders/instant-checkout`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<OrderResponse>(res);
+}
+
+export async function syncOrderItems(
+  id: number,
+  items: CreateOrderItemRequest[]
+): Promise<OrderResponse> {
+  const res = await customFetch(`${SALES_API_BASE_URL}/orders/${id}/items`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(items),
+  });
+  return handleResponse<OrderResponse>(res);
+}
+
+export async function refundOrder(
+  id: number,
+  data: RefundOrderRequest
+): Promise<OrderResponse> {
+  const res = await customFetch(`${SALES_API_BASE_URL}/orders/${id}/refund`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<OrderResponse>(res);
+}
+
+export async function fetchPaymentSettings(): Promise<PaymentSettingsResponse> {
+  const res = await customFetch(`${SALES_API_BASE_URL}/payment-settings`, {
+    cache: "no-store",
+  });
+  return handleResponse<PaymentSettingsResponse>(res);
+}
+
+export async function updatePaymentSettings(
+  data: PaymentSettingsRequest
+): Promise<PaymentSettingsResponse> {
+  const res = await customFetch(`${SALES_API_BASE_URL}/payment-settings`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<PaymentSettingsResponse>(res);
+}
+
+export async function createVnPayPaymentUrl(
+  data: CreateVnPayUrlRequest
+): Promise<VnPayCreateResponse> {
+  const res = await customFetch(`${SALES_API_BASE_URL}/payments/vnpay/create-url`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<VnPayCreateResponse>(res);
+}
+
+export async function verifyVnPayReturn(
+  rawQueryString: string
+): Promise<VnPayCallbackResponse> {
+  const cleanQuery = rawQueryString.startsWith("?")
+    ? rawQueryString.slice(1)
+    : rawQueryString;
+  const res = await customFetch(
+    `${SALES_API_BASE_URL}/payments/vnpay/verify-return?${cleanQuery}`,
+    {
+      cache: "no-store",
+    }
+  );
+  return handleResponse<VnPayCallbackResponse>(res);
 }
 
 export async function addItemsToOrder(

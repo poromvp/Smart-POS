@@ -2,15 +2,13 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
-  LayoutGrid,
   MonitorSmartphone,
   ChefHat,
   UtensilsCrossed,
   BarChart3,
   ClipboardList,
-  LogOut,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -30,7 +28,6 @@ export interface WorkspaceNavItem {
 }
 
 const defaultNavItems: WorkspaceNavItem[] = [
-  { label: "Cổng phân hệ", href: "/", icon: LayoutGrid, exact: true },
   {
     label: "Thu ngân (POS)",
     href: "/pos",
@@ -68,8 +65,7 @@ export default function WorkspaceSidebar({
   title?: string;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const { currentUser, logout } = useAuth();
+  const { currentUser } = useAuth();
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
 
   const accessible = getAccessibleWorkspaces({
@@ -84,16 +80,11 @@ export default function WorkspaceSidebar({
           (item) => !item.workspaceKey || accessible[item.workspaceKey]
         );
 
-  const handleLogout = async () => {
-    await logout();
-    router.push("/login");
-  };
-
   return (
     <aside
       className={`${
         collapsed ? "w-18" : "w-60"
-      } bg-white border-r border-gray-200 flex flex-col justify-between shrink-0 transition-all duration-200 p-3 select-none`}
+      } bg-white border-r border-gray-200 flex flex-col shrink-0 overflow-y-auto transition-all duration-200 p-3 select-none`}
     >
       <div>
         <div className="flex items-center justify-between px-2 py-1.5 mb-3">
@@ -105,7 +96,9 @@ export default function WorkspaceSidebar({
           <button
             type="button"
             onClick={() => setCollapsed(!collapsed)}
-            className="p-1.5 rounded-lg text-gray-400 hover:text-orange-600 hover:bg-orange-50 transition-colors mx-auto cursor-pointer"
+            className={`p-1.5 rounded-lg text-gray-400 hover:text-orange-600 hover:bg-orange-50 transition-colors cursor-pointer ${
+              collapsed ? "mx-auto" : "ml-auto"
+            }`}
             title={collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"}
           >
             {collapsed ? (
@@ -198,20 +191,6 @@ export default function WorkspaceSidebar({
             );
           })}
         </nav>
-      </div>
-
-      <div className="pt-3 border-t border-gray-100">
-        <button
-          type="button"
-          onClick={handleLogout}
-          title={collapsed ? "Đăng xuất" : undefined}
-          className={`w-full flex items-center ${
-            collapsed ? "justify-center px-2" : "px-3.5"
-          } py-2.5 rounded-xl text-sm font-semibold text-gray-600 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer`}
-        >
-          <LogOut className="w-5 h-5 shrink-0" />
-          {!collapsed && <span className="ml-3">Đăng xuất</span>}
-        </button>
       </div>
     </aside>
   );

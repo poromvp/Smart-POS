@@ -6,6 +6,8 @@ import com.smartpos.sales_service.client.dto.DeductInventoryResponse;
 import com.smartpos.sales_service.dto.request.CheckoutOrderRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderItemRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderRequest;
+import com.smartpos.sales_service.dto.request.InstantCheckoutRequest;
+import com.smartpos.sales_service.dto.request.RefundOrderRequest;
 import com.smartpos.sales_service.dto.request.UpdatePaymentRequest;
 import com.smartpos.sales_service.dto.response.ApiResponse;
 import com.smartpos.sales_service.dto.response.OrderResponse;
@@ -16,6 +18,7 @@ import com.smartpos.sales_service.exception.BusinessException;
 import com.smartpos.sales_service.exception.ResourceNotFoundException;
 import com.smartpos.sales_service.repository.CustomerRepository;
 import com.smartpos.sales_service.repository.OrderRepository;
+import com.smartpos.sales_service.repository.PaymentRepository;
 import com.smartpos.sales_service.repository.PointTransactionRepository;
 import com.smartpos.sales_service.repository.PromotionRepository;
 import com.smartpos.sales_service.security.UserContext;
@@ -62,6 +65,9 @@ class OrderServiceImplTest {
 
     @Mock
     private PointTransactionRepository pointTransactionRepository;
+
+    @Mock
+    private PaymentRepository paymentRepository;
 
     @Mock
     private InventoryClient inventoryClient;
@@ -548,5 +554,210 @@ class OrderServiceImplTest {
         assertThat(page.getTotalElements()).isEqualTo(1);
         assertThat(page.getPageNumber()).isEqualTo(0);
         assertThat(page.getPageSize()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("checkoutOrder với tiền mặt lưu bản ghi Payment kèm paidAt, cashReceived và changeAmount")
+    void testCheckoutOrder_SavesPaymentRecordWithCashReceivedAndChange() {
+        sampleOrder.setStatus(OrderStatus.READY);
+        UserContextHolder.setContext(UserContext.builder().userId("2").username("cashier_mai").role("CASHIER").build());
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(sampleOrder));
+        when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(i -> {
+            Payment p = i.getArgument(0);
+            p.setId(55L);
+            return p;
+        });
+        when(inventoryClient.deductInventory(any(DeductInventoryRequest.class)))
+                .thenReturn(ApiResponse.success(DeductInventoryResponse.builder().orderCode("ORD-20261102-TEST1").build(), "OK"));
+
+        CheckoutOrderRequest req = CheckoutOrderRequest.builder()
+                .paymentMethod(PaymentMethod.CASH)
+                .cashReceived(new BigDecimal("100000"))
+                .build();
+
+        OrderResponse res = orderService.checkoutOrder(1L, req);
+
+        assertThat(res.getStatus()).isEqualTo(OrderStatus.COMPLETED);
+        assertThat(res.getCashReceived()).isEqualByComparingTo("100000");
+        assertThat(res.getChangeAmount()).isEqualByComparingTo("10000");
+        assertThat(res.getPaidAt()).isNotNull();
+        assertThat(res.getPayments()).hasSize(1);
+        assertThat(res.getPayments().get(0).getVerifiedBy()).isEqualTo("cashier_mai");
+
+        ArgumentCaptor<Payment> paymentCaptor = ArgumentCaptor.forClass(Payment.class);
+        verify(paymentRepository).save(paymentCaptor.capture());
+        assertThat(paymentCaptor.getValue().getChangeAmount()).isEqualByComparingTo("10000");
+    }
+
+    @Test
+    @DisplayName("checkoutOrder với CASH nhưng cashReceived nhỏ hơn totalAmount ném BusinessException")
+    void testCheckoutOrder_InsufficientCashReceived_ThrowsException() {
+        sampleOrder.setStatus(OrderStatus.PENDING);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(sampleOrder));
+
+        CheckoutOrderRequest req = CheckoutOrderRequest.builder()
+                .paymentMethod(PaymentMethod.CASH)
+                .cashReceived(new BigDecimal("50000"))
+                .build();
+
+        assertThatThrownBy(() -> orderService.checkoutOrder(1L, req))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Số tiền khách đưa chưa đủ");
+
+        verify(inventoryClient, never()).deductInventory(any());
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("checkoutOrder với mã khuyến mãi hết lượt sử dụng ném BusinessException thay vì giảm 0đ")
+    void testCheckoutOrder_ExpiredOrExhaustedPromotion_ThrowsException() {
+        Promotion exhausted = Promotion.builder()
+                .id(9L)
+                .code("LIMITED10")
+                .discountPercent(new BigDecimal("20"))
+                .isActive(true)
+                .startDate(java.time.LocalDateTime.now().minusDays(2))
+                .endDate(java.time.LocalDateTime.now().plusDays(2))
+                .usageLimit(10)
+                .usedCount(10)
+                .build();
+
+        sampleOrder.setStatus(OrderStatus.PENDING);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(sampleOrder));
+        when(promotionRepository.findByCodeIgnoreCase("LIMITED10")).thenReturn(Optional.of(exhausted));
+
+        CheckoutOrderRequest req = CheckoutOrderRequest.builder()
+                .paymentMethod(PaymentMethod.VIETQR)
+                .promotionCode("LIMITED10")
+                .build();
+
+        assertThatThrownBy(() -> orderService.checkoutOrder(1L, req))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("hết lượt sử dụng");
+
+        verify(inventoryClient, never()).deductInventory(any());
+    }
+
+    @Test
+    @DisplayName("createAndCheckout (instantCheckout) ném BusinessException và không lưu Payment khi trừ kho lỗi")
+    void testCreateAndCheckout_InventoryError_ThrowsAndSkipsPayment() {
+        CreateOrderItemRequest itemReq = CreateOrderItemRequest.builder()
+                .productId(101L)
+                .name("Mì Cay Bò Mỹ")
+                .quantity(1)
+                .basePrice(new BigDecimal("75000"))
+                .build();
+
+        InstantCheckoutRequest req = InstantCheckoutRequest.builder()
+                .tableNumber("04")
+                .orderType(OrderType.DINE_IN)
+                .paymentMethod(PaymentMethod.VIETQR)
+                .items(List.of(itemReq))
+                .build();
+
+        when(orderRepository.save(any(Order.class))).thenAnswer(i -> {
+            Order o = i.getArgument(0);
+            if (o.getId() == null) o.setId(20L);
+            return o;
+        });
+
+        Request feignReq = Request.create(Request.HttpMethod.POST, "/api/inventory/deduct", Collections.emptyMap(), null, StandardCharsets.UTF_8, null);
+        String errJson = "{\"detail\":\"Nguyên liệu Bò Mỹ không đủ tồn kho\"}";
+        when(inventoryClient.deductInventory(any())).thenThrow(
+                new FeignException.BadRequest("Bad Request", feignReq, errJson.getBytes(StandardCharsets.UTF_8), Collections.emptyMap())
+        );
+
+        assertThatThrownBy(() -> orderService.createAndCheckout(req))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Bò Mỹ");
+
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("syncOrderItems đồng bộ lại món ăn, giữ KDS status cũ và tính lại tổng tiền")
+    void testSyncOrderItems_Success_RecalculatesSubtotal() {
+        sampleOrder.setStatus(OrderStatus.READY);
+        sampleOrder.getItems().get(0).setKdsStatus(ItemKdsStatus.READY);
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(sampleOrder));
+        when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
+
+        CreateOrderItemRequest updatedOld = CreateOrderItemRequest.builder()
+                .productId(101L)
+                .variantId(202L)
+                .modifierOptionIds(List.of(301L, 302L))
+                .name("Trà Đào Cam Sả")
+                .quantity(1)
+                .basePrice(new BigDecimal("45000"))
+                .build();
+
+        CreateOrderItemRequest brandNew = CreateOrderItemRequest.builder()
+                .productId(105L)
+                .name("Khoai tây chiên")
+                .quantity(2)
+                .basePrice(new BigDecimal("35000"))
+                .build();
+
+        OrderResponse res = orderService.syncOrderItems(1L, List.of(updatedOld, brandNew));
+
+        assertThat(res.getItems()).hasSize(2);
+        assertThat(res.getSubtotal()).isEqualByComparingTo("115000");
+        assertThat(res.getStatus()).isEqualTo(OrderStatus.PREPARING);
+    }
+
+    @Test
+    @DisplayName("refundOrder chuyển PaymentStatus sang REFUNDED, hoàn điểm thưởng và giảm lượt dùng voucher")
+    void testRefundOrder_Success_RevertsPointsAndPromotion() {
+        Customer customer = Customer.builder()
+                .id(5L)
+                .phone("0901234567")
+                .currentPoints(20)
+                .totalSpent(new BigDecimal("500000"))
+                .build();
+
+        Promotion promo = Promotion.builder()
+                .id(2L)
+                .code("SALE10")
+                .usedCount(5)
+                .build();
+
+        sampleOrder.setStatus(OrderStatus.COMPLETED);
+        sampleOrder.setPaymentStatus(PaymentStatus.PAID);
+        sampleOrder.setPaymentMethod(PaymentMethod.VIETQR);
+        sampleOrder.setTotalAmount(new BigDecimal("200000"));
+        sampleOrder.setCustomer(customer);
+        sampleOrder.setPromotion(promo);
+
+        PointTransaction earnTx = PointTransaction.builder()
+                .customer(customer)
+                .order(sampleOrder)
+                .pointsChange(2)
+                .type("EARN")
+                .build();
+        PointTransaction redeemTx = PointTransaction.builder()
+                .customer(customer)
+                .order(sampleOrder)
+                .pointsChange(-5)
+                .type("REDEEM")
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(sampleOrder));
+        when(pointTransactionRepository.findByOrderId(1L)).thenReturn(List.of(earnTx, redeemTx));
+        when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
+
+        OrderResponse res = orderService.refundOrder(1L, new RefundOrderRequest("Khách trả món do nhầm order", false));
+
+        assertThat(res.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(promo.getUsedCount()).isEqualTo(4);
+        assertThat(customer.getCurrentPoints()).isEqualTo(23); // 20 - 2 (EARN) + 5 (REDEEM) = 23
+        assertThat(customer.getTotalSpent()).isEqualByComparingTo("300000"); // 500k - 200k
+
+        ArgumentCaptor<Payment> paymentCaptor = ArgumentCaptor.forClass(Payment.class);
+        verify(paymentRepository).save(paymentCaptor.capture());
+        assertThat(paymentCaptor.getValue().getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(paymentCaptor.getValue().getAmount()).isEqualByComparingTo("-200000");
     }
 }

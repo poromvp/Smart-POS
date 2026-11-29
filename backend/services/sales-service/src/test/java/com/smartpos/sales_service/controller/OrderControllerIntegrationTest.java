@@ -5,6 +5,8 @@ import com.smartpos.sales_service.dto.request.CancelOrderRequest;
 import com.smartpos.sales_service.dto.request.CheckoutOrderRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderItemRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderRequest;
+import com.smartpos.sales_service.dto.request.InstantCheckoutRequest;
+import com.smartpos.sales_service.dto.request.RefundOrderRequest;
 import com.smartpos.sales_service.dto.response.OrderResponse;
 import com.smartpos.sales_service.dto.response.PageResponse;
 import com.smartpos.sales_service.dto.response.SalesStatisticsResponse;
@@ -327,5 +329,106 @@ class OrderControllerIntegrationTest {
                         .header(UserContextFilter.HEADER_USER_PERMISSIONS, "POS_ACCESS,PAYMENT_PROCESS")
                         .param("status", "READY"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("POST /api/orders/instant-checkout với quyền POS_ACCESS trả về HTTP 201 Created")
+    void testInstantCheckout_Success_ReturnsCreated() throws Exception {
+        CreateOrderItemRequest itemReq = CreateOrderItemRequest.builder()
+                .productId(1L)
+                .name("Mì Cay Bò Mỹ")
+                .quantity(1)
+                .basePrice(new BigDecimal("75000"))
+                .build();
+
+        InstantCheckoutRequest req = InstantCheckoutRequest.builder()
+                .tableNumber("04")
+                .paymentMethod(PaymentMethod.VIETQR)
+                .transactionRef("VQR-TEST-01")
+                .items(List.of(itemReq))
+                .build();
+
+        OrderResponse res = OrderResponse.builder()
+                .id(50L)
+                .orderCode("ORD-INSTANT-01")
+                .status(OrderStatus.COMPLETED)
+                .paymentStatus(PaymentStatus.PAID)
+                .paymentMethod(PaymentMethod.VIETQR)
+                .transactionRef("VQR-TEST-01")
+                .totalAmount(new BigDecimal("75000"))
+                .build();
+
+        when(orderService.createAndCheckout(any(InstantCheckoutRequest.class))).thenReturn(res);
+
+        mockMvc.perform(post("/api/orders/instant-checkout")
+                        .header(UserContextFilter.HEADER_USER_ROLE, "CASHIER")
+                        .header(UserContextFilter.HEADER_USER_PERMISSIONS, "POS_ACCESS,PAYMENT_PROCESS")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.orderCode").value("ORD-INSTANT-01"))
+                .andExpect(jsonPath("$.data.paymentStatus").value("PAID"))
+                .andExpect(jsonPath("$.data.transactionRef").value("VQR-TEST-01"));
+    }
+
+    @Test
+    @DisplayName("PUT /api/orders/{id}/items đồng bộ món với quyền POS_ACCESS trả về HTTP 200 OK")
+    void testSyncOrderItems_Success_ReturnsOk() throws Exception {
+        CreateOrderItemRequest itemReq = CreateOrderItemRequest.builder()
+                .productId(1L)
+                .name("Mì Cay Bò Mỹ")
+                .quantity(2)
+                .basePrice(new BigDecimal("75000"))
+                .build();
+
+        OrderResponse res = OrderResponse.builder()
+                .id(1L)
+                .orderCode("ORD-SYNC-01")
+                .status(OrderStatus.PREPARING)
+                .totalAmount(new BigDecimal("150000"))
+                .build();
+
+        when(orderService.syncOrderItems(eq(1L), anyList())).thenReturn(res);
+
+        mockMvc.perform(put("/api/orders/1/items")
+                        .header(UserContextFilter.HEADER_USER_ROLE, "CASHIER")
+                        .header(UserContextFilter.HEADER_USER_PERMISSIONS, "POS_ACCESS")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(List.of(itemReq))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.totalAmount").value(150000));
+    }
+
+    @Test
+    @DisplayName("POST /api/orders/{id}/refund chặn 403 đối với CASHIER và cho phép 200 đối với ADMIN")
+    void testRefundOrder_RbacEnforced() throws Exception {
+        RefundOrderRequest req = new RefundOrderRequest("Khách hủy món", false);
+
+        // 1. CASHIER không có quyền ADMIN_DASHBOARD -> 403 Forbidden
+        mockMvc.perform(post("/api/orders/1/refund")
+                        .header(UserContextFilter.HEADER_USER_ROLE, "CASHIER")
+                        .header(UserContextFilter.HEADER_USER_PERMISSIONS, "POS_ACCESS,PAYMENT_PROCESS")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isForbidden());
+
+        // 2. ADMIN được phép hoàn tiền -> 200 OK
+        OrderResponse refundedRes = OrderResponse.builder()
+                .id(1L)
+                .orderCode("ORD-REFUND-01")
+                .status(OrderStatus.COMPLETED)
+                .paymentStatus(PaymentStatus.REFUNDED)
+                .build();
+        when(orderService.refundOrder(eq(1L), any(RefundOrderRequest.class))).thenReturn(refundedRes);
+
+        mockMvc.perform(post("/api/orders/1/refund")
+                        .header(UserContextFilter.HEADER_USER_ROLE, "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.paymentStatus").value("REFUNDED"));
     }
 }

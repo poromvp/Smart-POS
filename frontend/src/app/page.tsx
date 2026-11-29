@@ -13,24 +13,25 @@ import {
   ShieldAlert,
   ShieldCheck,
   Store,
-  UtensilsCrossed,
   ArrowRight,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { getAccessibleWorkspaces } from "@/lib/auth-routing";
+import {
+  getVisiblePortalCards,
+  type PortalCardKey,
+} from "@/lib/workspace-nav";
 import ChangePasswordModal from "@/components/auth/ChangePasswordModal";
 
-interface WorkspaceCardItem {
-  key: string;
-  title: string;
-  description: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  accentBg: string;
-  accentText: string;
-  badge: string;
-  visible: boolean;
-}
+const PORTAL_CARD_ICONS: Record<
+  PortalCardKey,
+  React.ComponentType<{ className?: string }>
+> = {
+  admin: BarChart3,
+  pos: MonitorSmartphone,
+  kds: ChefHat,
+  "order-taking": ClipboardList,
+};
 
 export default function HomePage() {
   const router = useRouter();
@@ -63,70 +64,10 @@ export default function HomePage() {
     permissions: currentUser.permissions,
   });
 
-  const cards: WorkspaceCardItem[] = [
-    {
-      key: "admin",
-      title: "Quản trị hệ thống",
-      description:
-        "Quản lý doanh thu, thực đơn, kho hàng, nhân sự và ma trận vai trò phân quyền.",
-      href: "/admin",
-      icon: BarChart3,
-      accentBg: "bg-indigo-50 border-indigo-100",
-      accentText: "text-indigo-600",
-      badge: "ADMIN / MANAGER",
-      visible: accessible.admin,
-    },
-    {
-      key: "pos",
-      title: "Quầy Thu ngân (POS)",
-      description:
-        "Theo dõi sơ đồ bàn, lập hóa đơn, áp dụng khuyến mãi và thanh toán tiền mặt / VietQR.",
-      href: "/pos",
-      icon: MonitorSmartphone,
-      accentBg: "bg-orange-50 border-orange-100",
-      accentText: "text-orange-600",
-      badge: "POS ACCESS",
-      visible: accessible.pos,
-    },
-    {
-      key: "kds",
-      title: "Điều phối Bếp (KDS)",
-      description:
-        "Nhận danh sách món theo trạm bếp thời gian thực, cập nhật chế biến và kho nguyên liệu.",
-      href: "/kds",
-      icon: ChefHat,
-      accentBg: "bg-emerald-50 border-emerald-100",
-      accentText: "text-emerald-600",
-      badge: "KDS VIEW",
-      visible: accessible.kds,
-    },
-    {
-      key: "order-taking",
-      title: "Phục vụ Gọi món",
-      description:
-        "Ghi nhận món tại bàn nhanh chóng cho nhân viên phục vụ và gửi trực tiếp về bếp.",
-      href: "/order-taking",
-      icon: ClipboardList,
-      accentBg: "bg-amber-50 border-amber-100",
-      accentText: "text-amber-600",
-      badge: "WAITER",
-      visible: accessible.orderTaking,
-    },
-    {
-      key: "menu",
-      title: "Thực đơn Khách hàng",
-      description:
-        "Giao diện thực đơn điện tử quét mã QR dành cho thực khách tại bàn.",
-      href: "/menu",
-      icon: UtensilsCrossed,
-      accentBg: "bg-slate-50 border-slate-200",
-      accentText: "text-slate-700",
-      badge: "PUBLIC MENU",
-      visible: true,
-    },
-  ];
-
-  const visibleCards = cards.filter((c) => c.visible);
+  const visibleCards = getVisiblePortalCards(accessible).map((card) => ({
+    ...card,
+    icon: PORTAL_CARD_ICONS[card.key],
+  }));
 
   const handleLogout = async () => {
     await logout();

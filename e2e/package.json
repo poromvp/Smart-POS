@@ -5,6 +5,7 @@
   "description": "Playwright End-to-End tests for Smart POS & KDS",
   "scripts": {
     "test:e2e": "playwright test",
+    "test:e2e:isolated": "powershell -ExecutionPolicy Bypass -File scripts/run-local-e2e.ps1 -IsolatedPorts",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:p0": "playwright test --grep @P0",
     "test:e2e:ui": "playwright test --ui",

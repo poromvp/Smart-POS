@@ -9,6 +9,7 @@ import {
   SupplierResponse,
 } from "@/lib/types/purchasing";
 import { IngredientResponse } from "@/lib/types/inventory";
+import { useAuth } from "@/lib/auth-context";
 
 interface LocalItemRow {
   ingredientId: number;
@@ -34,6 +35,7 @@ export default function PurchaseOrderModal({
   ingredients,
   onSave,
 }: PurchaseOrderModalProps) {
+  const { currentUser } = useAuth();
   const isViewOnly = Boolean(order && order.status !== "DRAFT");
 
   const [supplierId, setSupplierId] = useState<number | "">(() => {
@@ -183,7 +185,7 @@ export default function PurchaseOrderModal({
       setError(null);
       await onSave({
         supplierId: Number(supplierId),
-        staffId: 1, // Demo admin staff ID
+        staffId: currentUser?.id ?? 1,
         orderDate: orderDate || undefined,
         deliveryDate: deliveryDate || null,
         note: note.trim() || undefined,

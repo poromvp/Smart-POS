@@ -8,10 +8,8 @@ import {
   LayoutGrid,
   List,
   RefreshCw,
-  PlusCircle,
   ChefHat,
   Boxes,
-  MonitorSmartphone,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
@@ -22,8 +20,8 @@ import TopHeader from "@/components/layout/TopHeader";
 import WorkspaceSidebar, { type WorkspaceNavItem } from "@/components/layout/WorkspaceSidebar";
 import StatusBadge from "@/components/ui/StatusBadge";
 import { useToast } from "@/components/ui/ToastProvider";
-import { useAuth } from "@/lib/auth-context";
-import { fetchOrders, createOrder, updateOrderStatus, updateOrderItemKdsStatus } from "@/lib/api";
+import { KDS_SIDEBAR_TABS } from "@/lib/workspace-nav";
+import { fetchOrders, updateOrderItemKdsStatus } from "@/lib/api";
 import { wsManager } from "@/lib/websocket";
 
 type StationId = "hot" | "cold" | "bar";
@@ -70,7 +68,6 @@ export default function KdsPage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const toast = useToast();
-  const { hasPermission } = useAuth();
 
   useEffect(() => {
     const timer = window.setInterval(() => setCurrentTime(Date.now()), 1000);
@@ -125,7 +122,12 @@ export default function KdsPage() {
   }, []);
 
   useEffect(() => {
-    loadKitchenTasks();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        void loadKitchenTasks();
+      }
+    });
 
     // Subscribe WebSocket sự kiện Bếp KDS thời gian thực (< 100ms)
     const unsubscribe = wsManager.subscribe("/topic/kds", () => {
@@ -136,6 +138,7 @@ export default function KdsPage() {
     const interval = setInterval(loadKitchenTasks, 60000);
 
     return () => {
+      active = false;
       unsubscribe();
       clearInterval(interval);
     };
@@ -178,64 +181,6 @@ export default function KdsPage() {
     }
   };
 
-  // Tạo đơn hàng thử nghiệm thực tế vào DB sales-service
-  const handleSimulateNewOrder = async () => {
-    const sampleDishes: Record<
-      StationId,
-      { productId: number; name: string; price: number; note: string }
-    > = {
-      hot: {
-        productId: 1,
-        name: "Mì Cay Bò Mỹ",
-        price: 75000,
-        note: "Cay cấp 3, không hành lá",
-      },
-      cold: {
-        productId: 3,
-        name: "Gà Sốt Cay Hàn Quốc",
-        price: 89000,
-        note: "Thêm kim chi",
-      },
-      bar: {
-        productId: 4,
-        name: "Trà Đào Cam Sả",
-        price: 45000,
-        note: "50% đường, ít đá",
-      },
-    };
-
-    const dish = sampleDishes[activeStation];
-    const tableNumber = String(Math.floor(1 + Math.random() * 20));
-
-    try {
-      const response = await createOrder({
-        tableNumber,
-        orderType: "DINE_IN",
-        items: [
-          {
-            productId: dish.productId,
-            name: dish.name,
-            quantity: 1,
-            basePrice: dish.price,
-            note: dish.note,
-          },
-        ],
-      });
-
-      toast.info(
-        `Đã tạo đơn mới #${response.orderCode}`,
-        `Bàn ${tableNumber} • 1× ${dish.name} vừa được lưu vào cơ sở dữ liệu.`
-      );
-
-      await loadKitchenTasks();
-    } catch (err) {
-      toast.error(
-        "Lỗi tạo đơn",
-        err instanceof Error ? err.message : "Không thể gửi đơn xuống Sales Service"
-      );
-    }
-  };
-
   const handleOpenExpiryModal = (itemName?: string) => {
     setPresetPrintItem(itemName);
     setIsExpiryModalOpen(true);
@@ -254,40 +199,27 @@ export default function KdsPage() {
 
   const filteredTasks = tasks.filter((t) => t.stationId === activeStation);
 
-  // Thanh điều hướng thanh bên tùy biến cho Bếp
-  const kdsSidebarItems: WorkspaceNavItem[] = [
-    {
-      id: "tasks",
-      label: "Điều phối món",
+  // Thanh điều hướng thanh bên tùy biến cho Bếp (chỉ giữ chức năng nội bộ)
+  const kdsSidebarItems: WorkspaceNavItem[] = KDS_SIDEBAR_TABS.map((tab) => {
+    if (tab.id === "inventory") {
+      return {
+        id: tab.id,
+        label: tab.label,
+        icon: Boxes,
+        active: activeMainView === "inventory",
+        onClick: () => setActiveMainView("inventory"),
+      };
+    }
+
+    return {
+      id: tab.id,
+      label: tab.label,
       icon: ChefHat,
       active: activeMainView === "tasks",
       badge: tasks.length > 0 ? tasks.length : undefined,
       onClick: () => setActiveMainView("tasks"),
-    },
-    {
-      id: "inventory",
-      label: "Kho nguyên liệu",
-      icon: Boxes,
-      active: activeMainView === "inventory",
-      onClick: () => setActiveMainView("inventory"),
-    },
-    {
-      id: "print-expiry",
-      label: "In tem HSD",
-      icon: Printer,
-      onClick: () => handleOpenExpiryModal(undefined),
-    },
-    ...(hasPermission("POS_ACCESS")
-      ? [
-          {
-            id: "pos",
-            label: "Thu ngân (POS)",
-            icon: MonitorSmartphone,
-            href: "/pos",
-          },
-        ]
-      : []),
-  ];
+    };
+  });
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-gray-50 text-stone-900">
@@ -296,39 +228,6 @@ export default function KdsPage() {
         showPortalLink={true}
         rightContent={
           <div className="flex items-center gap-3 text-sm">
-            {/* Chuyển đổi Điều phối món vs Kho nguyên liệu */}
-            <div className="flex items-center rounded-xl bg-stone-100 p-1 border border-stone-200">
-              <button
-                type="button"
-                onClick={() => setActiveMainView("tasks")}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                  activeMainView === "tasks"
-                    ? "bg-white text-orange-600 shadow-xs"
-                    : "text-stone-600 hover:text-stone-900"
-                }`}
-              >
-                <ChefHat size={14} />
-                <span>Điều phối món</span>
-                {tasks.length > 0 && (
-                  <span className="rounded-full bg-orange-600 text-white px-1.5 py-0.2 text-[10px] font-black">
-                    {tasks.length}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveMainView("inventory")}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                  activeMainView === "inventory"
-                    ? "bg-white text-orange-600 shadow-xs"
-                    : "text-stone-600 hover:text-stone-900"
-                }`}
-              >
-                <Boxes size={14} />
-                <span>Kho nguyên liệu</span>
-              </button>
-            </div>
-
             <button
               type="button"
               onClick={handleManualRefresh}
@@ -349,7 +248,7 @@ export default function KdsPage() {
 
       <div className="flex flex-1 min-h-0 overflow-hidden">
         <WorkspaceSidebar
-          defaultCollapsed={true}
+          defaultCollapsed={false}
           items={kdsSidebarItems}
           title="Bếp KDS"
         />
@@ -432,15 +331,6 @@ export default function KdsPage() {
                       <span className="hidden sm:inline">Hàng dọc</span>
                     </button>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={handleSimulateNewOrder}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 hover:bg-orange-50 hover:border-orange-300 px-3.5 py-2 text-xs font-bold text-stone-700 hover:text-orange-600 transition-colors cursor-pointer"
-                  >
-                    <PlusCircle className="w-4 h-4 text-orange-500" />
-                    <span>Tạo đơn thử nghiệm (DB)</span>
-                  </button>
 
                   <button
                     type="button"

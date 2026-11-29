@@ -51,10 +51,30 @@ export default function KitchenInventoryView({
   }, [toast]);
 
   useEffect(() => {
-    loadStockData();
+    let ignore = false;
+    Promise.all([
+      fetchIngredients(),
+      fetchLowStockAlerts().catch(() => []),
+    ])
+      .then(([items, alerts]) => {
+        if (!ignore) {
+          setIngredients(items || []);
+          setLowStockAlerts(alerts || []);
+        }
+      })
+      .catch((err) => {
+        if (!ignore) {
+          console.warn("Lỗi tải tồn kho nguyên liệu bếp:", err);
+          toast.error("Lỗi tải kho", "Không thể lấy danh sách nguyên liệu từ kho.");
+        }
+      });
+
     const timer = setInterval(loadStockData, 10000);
-    return () => clearInterval(timer);
-  }, [loadStockData]);
+    return () => {
+      ignore = true;
+      clearInterval(timer);
+    };
+  }, [loadStockData, toast]);
 
   // Bộ lọc
   const filteredItems = useMemo(() => {

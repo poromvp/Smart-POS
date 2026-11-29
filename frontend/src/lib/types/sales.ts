@@ -13,7 +13,7 @@ export type OrderType = "DINE_IN" | "TAKE_AWAY" | "DELIVERY";
 
 export type PaymentStatus = "UNPAID" | "PAID" | "REFUNDED";
 
-export type PaymentMethod = "CASH" | "VIETQR" | "CREDIT_CARD";
+export type PaymentMethod = "CASH" | "VIETQR" | "CREDIT_CARD" | "VNPAY";
 
 export interface OrderItemResponse {
   id: number;
@@ -57,9 +57,28 @@ export interface OrderResponse {
   cancelReason?: string | null;
   cancelledBy?: string | null;
   version?: number;
+  paidAt?: string | null;
+  cashReceived?: number | null;
+  changeAmount?: number | null;
+  transactionRef?: string | null;
+  payments?: PaymentRecordResponse[];
   items: OrderItemResponse[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PaymentRecordResponse {
+  id: number;
+  paymentMethod: PaymentMethod;
+  amount: number;
+  status: PaymentStatus;
+  transactionRef?: string | null;
+  paidAt?: string | null;
+  cashReceived?: number | null;
+  changeAmount?: number | null;
+  verifiedBy?: string | null;
+  note?: string | null;
+  createdAt?: string | null;
 }
 
 export interface CreateOrderItemRequest {
@@ -96,6 +115,52 @@ export interface CheckoutOrderRequest {
   promotionCode?: string;
   pointsToRedeem?: number;
   staffId?: number;
+  cashReceived?: number;
+  transactionRef?: string;
+  paymentNote?: string;
+}
+
+export interface InstantCheckoutRequest {
+  tableId?: number;
+  tableNumber?: string;
+  staffId?: number;
+  orderType?: OrderType;
+  note?: string;
+  customerId?: number;
+  customerPhone?: string;
+  promotionCode?: string;
+  pointsToRedeem?: number;
+  items: CreateOrderItemRequest[];
+  paymentMethod: PaymentMethod;
+  cashReceived?: number;
+  transactionRef?: string;
+  paymentNote?: string;
+}
+
+export interface RefundOrderRequest {
+  reason: string;
+  restoreInventory?: boolean;
+}
+
+export interface PaymentSettingsResponse {
+  id?: number;
+  bankId: string;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  template: string;
+  isActive: boolean;
+  updatedBy?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface PaymentSettingsRequest {
+  bankId: string;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  template?: string;
+  isActive?: boolean;
 }
 
 export interface UpdateOrderStatusRequest {
@@ -105,6 +170,40 @@ export interface UpdateOrderStatusRequest {
 export interface UpdatePaymentRequest {
   paymentStatus: PaymentStatus;
   paymentMethod?: PaymentMethod;
+}
+
+export interface CreateVnPayUrlRequest {
+  orderId?: number;
+  tableId?: number;
+  tableNumber?: string;
+  staffId?: number;
+  orderType?: OrderType;
+  note?: string;
+  customerId?: number;
+  customerPhone?: string;
+  promotionCode?: string;
+  pointsToRedeem?: number;
+  items?: CreateOrderItemRequest[];
+  returnUrl?: string;
+  bankCode?: string;
+}
+
+export interface VnPayCreateResponse {
+  paymentUrl: string;
+  txnRef: string;
+  orderId: number;
+  orderCode: string;
+  amount: number;
+}
+
+export interface VnPayCallbackResponse {
+  success: boolean;
+  responseCode: string;
+  message: string;
+  txnRef?: string | null;
+  bankCode?: string | null;
+  transactionNo?: string | null;
+  order?: OrderResponse | null;
 }
 
 export interface PageResponse<T> {

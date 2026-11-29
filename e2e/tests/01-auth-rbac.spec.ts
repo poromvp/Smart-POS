@@ -150,12 +150,22 @@ test.describe("Suite 1: Auth, JWT Refresh & RBAC", () => {
       await expect(userPage.getByRole("heading", { name: "Quầy Thu ngân (POS)" })).toBeVisible();
       await expect(userPage.getByRole("heading", { name: "Điều phối Bếp (KDS)" })).toBeVisible();
       await expect(userPage.getByRole("heading", { name: "Quản trị hệ thống" })).toHaveCount(0);
+      await expect(userPage.getByRole("heading", { name: "Thực đơn Khách hàng" })).toHaveCount(0);
 
       await userPage.goto("/pos");
       await expect(userPage.getByText("Màn hình thu ngân (POS)")).toBeVisible();
+      const posSidebar = userPage.locator("aside");
+      await expect(posSidebar.getByRole("button", { name: /Sơ đồ bàn/ })).toBeVisible();
+      await expect(posSidebar.getByRole("button", { name: /Lịch sử hóa đơn/ })).toBeVisible();
+      await expect(posSidebar.getByRole("link", { name: /Màn hình bếp/ })).toHaveCount(0);
+      await expect(posSidebar.getByRole("link", { name: /Thực đơn món/ })).toHaveCount(0);
 
       await userPage.goto("/kds");
       await expect(userPage.getByText("Điều phối bếp (KDS)")).toBeVisible();
+      const kdsSidebar = userPage.locator("aside");
+      await expect(kdsSidebar.getByRole("button", { name: /Điều phối món/ })).toBeVisible();
+      await expect(kdsSidebar.getByRole("button", { name: /Kho nguyên liệu/ })).toBeVisible();
+      await expect(kdsSidebar.getByRole("link", { name: /Thu ngân/ })).toHaveCount(0);
 
       await userPage.goto("/admin");
       await expect(userPage.getByText("HTTP 403 • Forbidden")).toBeVisible();

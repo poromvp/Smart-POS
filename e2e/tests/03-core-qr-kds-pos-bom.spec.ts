@@ -1,5 +1,6 @@
 import { test, expect } from "../fixtures/authContexts";
 import {
+  clearActiveOrdersForTables,
   fetchCustomerByPhoneViaApi,
   fetchCustomerTransactionsViaApi,
   fetchIngredientsViaApi,
@@ -26,6 +27,7 @@ test.describe("Suite 3: Core Realtime Flow QR -> KDS -> POS -> BOM -> Loyalty", 
       SEED_USERS.admin.username,
       SEED_USERS.admin.password
     );
+    await clearActiveOrdersForTables(request, adminToken, [16]);
 
     const ingredientsBefore = await fetchIngredientsViaApi(request, adminToken);
     const stockBeforeByCode = new Map(ingredientsBefore.map((i) => [i.code, i.currentStock]));
@@ -122,7 +124,7 @@ test.describe("Suite 3: Core Realtime Flow QR -> KDS -> POS -> BOM -> Loyalty", 
     await expect(pos.tableButton(16)).toContainText("Trống", { timeout: 10_000 });
 
     // Verify in POS History tab
-    await cashierPage.getByRole("button", { name: /Lịch sử hóa đơn/ }).first().click();
+    await pos.switchView("history");
     await expect(cashierPage.getByRole("cell", { name: `#${orderCode}` })).toBeVisible({
       timeout: 10_000,
     });
@@ -196,6 +198,7 @@ test.describe("Suite 3: Core Realtime Flow QR -> KDS -> POS -> BOM -> Loyalty", 
       SEED_USERS.admin.username,
       SEED_USERS.admin.password
     );
+    await clearActiveOrdersForTables(request, adminToken, [17]);
     const ingsBefore = await fetchIngredientsViaApi(request, adminToken);
     const gaBefore = ingsBefore.find((i) => i.code === "NL-GA")!.currentStock;
 
@@ -220,9 +223,9 @@ test.describe("Suite 3: Core Realtime Flow QR -> KDS -> POS -> BOM -> Loyalty", 
     await kds.completeTask(active.orderCode, "Gà Sốt Cay Hàn Quốc");
     await expect(pos.tableButton(17)).toContainText("Bếp đã xong", { timeout: 10_000 });
 
-    // POS pays via VietQR modal
+    // POS pays via VietQR modal (động + hiển thị thông tin CK)
     await pos.openPaymentModal(false);
-    await pos.payVietQr();
+    await pos.payVietQr("VQR-E2E-02");
     await expect(cashierPage.getByText(/Thanh toán thành công Bàn 17/)).toBeVisible({
       timeout: 15_000,
     });
@@ -232,6 +235,8 @@ test.describe("Suite 3: Core Realtime Flow QR -> KDS -> POS -> BOM -> Loyalty", 
     expect(paid.status).toBe("COMPLETED");
     expect(paid.paymentStatus).toBe("PAID");
     expect(paid.paymentMethod).toBe("VIETQR");
+    expect(paid.transactionRef).toBe("VQR-E2E-02");
+    expect(paid.paidAt).toBeTruthy();
 
     const ingsAfter = await fetchIngredientsViaApi(request, adminToken);
     const gaAfter = ingsAfter.find((i) => i.code === "NL-GA")!.currentStock;
@@ -247,6 +252,7 @@ test.describe("Suite 3: Core Realtime Flow QR -> KDS -> POS -> BOM -> Loyalty", 
       SEED_USERS.admin.username,
       SEED_USERS.admin.password
     );
+    await clearActiveOrdersForTables(request, adminToken, [18]);
     const ingsBefore = await fetchIngredientsViaApi(request, adminToken);
     const boBefore = ingsBefore.find((i) => i.code === "NL-BO")!.currentStock;
     const miBefore = ingsBefore.find((i) => i.code === "NL-MI")!.currentStock;
@@ -284,5 +290,74 @@ test.describe("Suite 3: Core Realtime Flow QR -> KDS -> POS -> BOM -> Loyalty", 
       search: active.orderCode,
     });
     expect(deductTxs).toHaveLength(0);
+  });
+
+  test("E2E-CORE-04 @P0: Instant 1-step checkout on POS via VIETQR & card tab hidden", async ({
+    openRole,
+    request,
+  }) => {
+    const adminToken = await loginViaGateway(
+      request,
+      SEED_USERS.admin.username,
+      SEED_USERS.admin.password
+    );
+    await clearActiveOrdersForTables(request, adminToken, [19]);
+    const { page: cashierPage } = await openRole("cashier", "/pos");
+    const pos = new PosPage(cashierPage);
+
+    await pos.selectTable(19);
+    await pos.addSimpleOrConfiguredItem("Cà Phê Sữa Đá");
+    await pos.openPaymentModal(false);
+
+    const modal = cashierPage.locator("dialog[open]");
+    await expect(modal.getByRole("button", { name: "Quẹt thẻ", exact: true })).toHaveCount(0);
+    await expect(modal.getByRole("button", { name: "Tiền mặt", exact: true })).toBeVisible();
+    await expect(modal.getByRole("button", { name: "VietQR / Chuyển khoản", exact: true })).toBeVisible();
+    await expect(modal.getByRole("button", { name: "VNPay", exact: true })).toBeVisible();
+
+    await pos.payVietQr("VQR-E2E-04");
+
+    await expect(cashierPage.getByText(/Thanh toán thành công Bàn 19/)).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(pos.tableButton(19)).toContainText("Trống", { timeout: 10_000 });
+
+    const orders = await fetchOrdersViaApi(request, adminToken, "?tableNumber=19&status=COMPLETED");
+    const paidOrder = orders.find((o) => o.transactionRef === "VQR-E2E-04");
+    expect(paidOrder).toBeDefined();
+    expect(paidOrder!.paymentMethod).toBe("VIETQR");
+    expect(paidOrder!.paymentStatus).toBe("PAID");
+    expect(paidOrder!.paidAt).toBeTruthy();
+  });
+
+  test("E2E-CORE-05 @P1: VNPay POS modal tab & public return verification route", async ({
+    openRole,
+    page,
+    request,
+  }) => {
+    const adminToken = await loginViaGateway(
+      request,
+      SEED_USERS.admin.username,
+      SEED_USERS.admin.password
+    );
+    await clearActiveOrdersForTables(request, adminToken, [20]);
+    const { page: cashierPage } = await openRole("cashier", "/pos");
+    const pos = new PosPage(cashierPage);
+
+    await pos.selectTable(20);
+    await pos.addSimpleOrConfiguredItem("Cà Phê Sữa Đá");
+    await pos.openPaymentModal(false);
+    await pos.openVnPayTab();
+
+    const modal = cashierPage.locator("dialog[open]");
+    await expect(modal.getByRole("button", { name: "Mở cổng thanh toán VNPay" })).toBeVisible();
+
+    await page.goto(
+      "/payment/vnpay-return?vnp_TxnRef=VNP_INVALID_E2E&vnp_Amount=5000000&vnp_ResponseCode=00&vnp_SecureHash=tampered"
+    );
+    await expect(page.getByRole("heading", { name: "Thanh toán chưa thành công" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByText(/Mã phản hồi: 97/)).toBeVisible();
   });
 });

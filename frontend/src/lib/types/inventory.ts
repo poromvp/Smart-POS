@@ -72,33 +72,6 @@ export interface ProductRecipeRequest {
   items: RecipeItemRequest[];
 }
 
-// DTOs cho Mô phỏng & Thực hiện Trừ kho tự động
-export interface DeductItemRequest {
-  productId: number;
-  variantId?: number | null;
-  modifierOptionIds: number[];
-  quantity: number;
-}
-
-export interface DeductInventoryRequest {
-  orderCode: string;
-  items: DeductItemRequest[];
-}
-
-export interface IngredientDeduction {
-  ingredientId: number;
-  ingredientName: string;
-  unit: string;
-  quantityDeducted: number;
-  stockBefore: number;
-  stockAfter: number;
-}
-
-export interface DeductInventoryResponse {
-  orderCode: string;
-  deductions: IngredientDeduction[];
-}
-
 export interface ProductSummaryResponse {
   id: number;
   name: string;

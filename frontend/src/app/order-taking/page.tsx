@@ -1,11 +1,22 @@
 "use client";
 
 import TopHeader from "@/components/layout/TopHeader";
-import WorkspaceSidebar from "@/components/layout/WorkspaceSidebar";
+import WorkspaceSidebar, { type WorkspaceNavItem } from "@/components/layout/WorkspaceSidebar";
 import Link from "next/link";
 import { UtensilsCrossed, ClipboardList } from "lucide-react";
+import { ORDER_TAKING_SIDEBAR_TABS } from "@/lib/workspace-nav";
+
+const TOTAL_TABLES = 20;
 
 export default function OrderTakingPage() {
+  const orderTakingSidebarItems: WorkspaceNavItem[] = ORDER_TAKING_SIDEBAR_TABS.map((tab) => ({
+    id: tab.id,
+    label: tab.label,
+    icon: ClipboardList,
+    active: true,
+    onClick: () => {},
+  }));
+
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-gradient-to-br from-amber-50 via-white to-orange-100 text-slate-900">
       <TopHeader
@@ -15,7 +26,11 @@ export default function OrderTakingPage() {
       />
 
       <div className="flex flex-1 min-h-0 overflow-hidden">
-        <WorkspaceSidebar defaultCollapsed={true} title="Phục vụ" />
+        <WorkspaceSidebar
+          defaultCollapsed={false}
+          items={orderTakingSidebarItems}
+          title="Phục vụ"
+        />
 
         <main className="flex flex-1 items-center justify-center p-6 lg:p-12 overflow-y-auto">
           <div className="w-full max-w-3xl rounded-3xl border border-amber-200 bg-white p-8 shadow-xl shadow-orange-100/70">
@@ -27,22 +42,36 @@ export default function OrderTakingPage() {
               Phục vụ &amp; Ghi nhận đơn
             </h2>
             <p className="mt-4 max-w-xl text-slate-600 leading-relaxed">
-              Đây là giao diện dành cho nhân viên phục vụ theo dõi bàn, ghi nhận món tại bàn và gửi order về quầy bếp.
+              Chọn nhanh bàn phục vụ bên dưới hoặc mở thực đơn tổng quát để ghi nhận món tại bàn và gửi order trực tiếp về quầy bếp.
             </p>
 
-            <div className="mt-6 flex flex-wrap gap-3">
+            <div className="mt-6">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+                Chọn nhanh bàn gọi món
+              </div>
+              <div className="grid grid-cols-4 sm:grid-cols-5 gap-2.5">
+                {Array.from({ length: TOTAL_TABLES }, (_, index) => {
+                  const tableNum = index + 1;
+                  return (
+                    <Link
+                      key={tableNum}
+                      href={`/menu?table=${tableNum}`}
+                      className="flex items-center justify-center rounded-xl border border-amber-200 bg-amber-50/50 py-2.5 text-sm font-bold text-slate-800 hover:border-orange-500 hover:bg-orange-600 hover:text-white transition-colors"
+                    >
+                      Bàn {tableNum}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-6 pt-5 border-t border-amber-100 flex flex-wrap gap-3">
               <Link
                 href="/menu"
                 className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 transition-colors"
               >
                 <UtensilsCrossed className="h-4 w-4" />
                 <span>Mở thực đơn gọi món</span>
-              </Link>
-              <Link
-                href="/"
-                className="inline-flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-5 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition-colors"
-              >
-                <span>Về Cổng phân hệ</span>
               </Link>
             </div>
           </div>

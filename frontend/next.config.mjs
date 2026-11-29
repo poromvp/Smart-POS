@@ -1,11 +1,25 @@
 /** @type {import('next').NextConfig} */
 const GATEWAY_URL = process.env.API_GATEWAY_URL || "http://localhost:8088";
+const GATEWAY_PORT = (() => {
+  try {
+    return new URL(GATEWAY_URL).port || "8088";
+  } catch {
+    return "8088";
+  }
+})();
 
 const nextConfig = {
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   output: "standalone",
   allowedDevOrigins: ["192.168.10.147"],
   images: {
     remotePatterns: [
+      {
+        protocol: "http",
+        hostname: "localhost",
+        port: GATEWAY_PORT,
+        pathname: "/**",
+      },
       {
         protocol: "http",
         hostname: "localhost",

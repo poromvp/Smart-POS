@@ -1,5 +1,6 @@
 import { test, expect } from "../fixtures/authContexts";
 import {
+  clearActiveOrdersForTables,
   fetchOrdersViaApi,
   getJsonEnvelope,
   loginViaGateway,
@@ -108,7 +109,15 @@ test.describe("Suite 5: Admin Management (Products, Promotions, Customers, Order
   test("E2E-ADM-02 @P1: Promotions CRUD, minOrder & maxDiscount enforcement, and pause toggle", async ({
     browser,
     openRole,
+    request,
   }) => {
+    const adminToken = await loginViaGateway(
+      request,
+      SEED_USERS.admin.username,
+      SEED_USERS.admin.password
+    );
+    await clearActiveOrdersForTables(request, adminToken, [14]);
+
     const suffix = uniqueSuffix();
     const promoCode = `E2EV${suffix}`;
 
@@ -181,6 +190,7 @@ test.describe("Suite 5: Admin Management (Products, Promotions, Customers, Order
       SEED_USERS.admin.username,
       SEED_USERS.admin.password
     );
+    await clearActiveOrdersForTables(request, adminToken, [20]);
     const statsBefore = await getJsonEnvelope<{ totalOrders: number; totalRevenue: number }>(
       request,
       "/api/sales/orders/statistics?period=today",
@@ -236,20 +246,14 @@ test.describe("Suite 5: Admin Management (Products, Promotions, Customers, Order
     await expect(custRawPage.getByText(/\+1 điểm|EARN/i).first()).toBeVisible();
   });
 
-  test("E2E-ADM-04 @P2: Admin Staff QR & Branches tabs + Waiter /order-taking flow", async ({
+  test("E2E-ADM-04 @P2: Admin Tables QR page + Waiter /order-taking flow", async ({
     openRole,
   }) => {
     const { page: staffRawPage } = await openRole("admin", "/admin/staff");
-    const staffPage = new AdminStaffPage(staffRawPage);
 
-    // Branches tab
-    await staffPage.switchTab("Chi nhánh");
-    await staffRawPage.getByPlaceholder("Địa chỉ chi nhánh").fill("456 Lê Lợi, Q.1, TP.HCM");
-    await staffRawPage.getByRole("button", { name: "Lưu", exact: true }).click();
-    await expect(staffRawPage.getByText("Đã lưu cấu hình chi nhánh")).toBeVisible();
-
-    // QR tab
-    await staffPage.switchTab("Bàn & mã QR");
+    // Tables & QR page (separated from /admin/staff)
+    await staffRawPage.getByRole("link", { name: "Bàn & mã QR" }).click();
+    await staffRawPage.waitForURL(/\/admin\/tables/, { timeout: 15_000 });
     await staffRawPage.locator("select").nth(1).selectOption("Bàn 15");
     await expect(staffRawPage.locator("[data-qr-preview] svg")).toBeVisible();
     await expect(staffRawPage.getByText(/\/menu\?table=15/).first()).toBeVisible();

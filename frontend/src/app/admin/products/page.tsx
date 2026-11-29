@@ -388,7 +388,7 @@ export default function AdminProductsPage() {
                             <div className="flex items-center justify-end gap-1.5">
                               {/* Shortcut sang Định lượng BOM */}
                               <Link
-                                href={`/admin/menu-bom`}
+                                href={`/admin/menu-bom?productId=${p.id}`}
                                 title="Cấu hình công thức định lượng (BOM)"
                                 className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-600 text-xs font-bold transition border border-orange-200"
                               >

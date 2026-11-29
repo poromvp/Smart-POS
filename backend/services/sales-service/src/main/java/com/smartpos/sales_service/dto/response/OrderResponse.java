@@ -46,6 +46,12 @@ public class OrderResponse {
     private String cancelledBy;
     private Long version;
 
+    private LocalDateTime paidAt;
+    private BigDecimal cashReceived;
+    private BigDecimal changeAmount;
+    private String transactionRef;
+    private List<PaymentRecordResponse> payments;
+
     private List<OrderItemResponse> items;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

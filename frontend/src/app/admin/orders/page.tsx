@@ -44,24 +44,28 @@ export default function AdminOrdersPage() {
 
   const toast = useToast();
 
+  const buildDateRange = React.useCallback((period: string) => {
+    const now = new Date();
+    let startDate: string | undefined;
+    let endDate: string | undefined;
+
+    if (period === "today") {
+      startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+    } else if (period === "yesterday") {
+      startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toISOString();
+      endDate = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+    } else if (period === "week") {
+      startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7).toISOString();
+    } else if (period === "month") {
+      startDate = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+    }
+    return { startDate, endDate };
+  }, []);
+
   const loadData = React.useCallback(async () => {
     setIsLoading(true);
     try {
-      const now = new Date();
-      let startDate: string | undefined;
-      let endDate: string | undefined;
-
-      if (periodFilter === "today") {
-        startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
-      } else if (periodFilter === "yesterday") {
-        startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toISOString();
-        endDate = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
-      } else if (periodFilter === "week") {
-        startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7).toISOString();
-      } else if (periodFilter === "month") {
-        startDate = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-      }
-
+      const { startDate, endDate } = buildDateRange(periodFilter);
       const paged = await fetchPagedOrders({
         status: statusFilter !== "ALL" ? statusFilter : undefined,
         search: searchQuery.trim() || undefined,
@@ -86,11 +90,47 @@ export default function AdminOrdersPage() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [periodFilter, statusFilter, searchQuery, page, pageSize, toast]);
+  }, [buildDateRange, periodFilter, statusFilter, searchQuery, page, pageSize, toast]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let ignore = false;
+    const { startDate, endDate } = buildDateRange(periodFilter);
+
+    fetchPagedOrders({
+      status: statusFilter !== "ALL" ? statusFilter : undefined,
+      search: searchQuery.trim() || undefined,
+      startDate,
+      endDate,
+      page,
+      size: pageSize,
+    })
+      .then((paged) => {
+        if (!ignore && paged && paged.content) {
+          setOrders(paged.content);
+          setTotalPages(paged.totalPages);
+          setTotalElements(paged.totalElements);
+        }
+      })
+      .catch((err) => {
+        if (!ignore) {
+          console.error("Lỗi khi tải danh sách đơn hàng:", err);
+          toast.error(
+            "Lỗi tải dữ liệu",
+            err instanceof Error ? err.message : "Không thể tải danh sách hóa đơn"
+          );
+        }
+      })
+      .finally(() => {
+        if (!ignore) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
+      });
+
+    return () => {
+      ignore = true;
+    };
+  }, [buildDateRange, periodFilter, statusFilter, searchQuery, page, pageSize, toast]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -98,55 +138,25 @@ export default function AdminOrdersPage() {
     toast.info("Đã đồng bộ", "Dữ liệu hóa đơn đã được cập nhật mới nhất");
   };
 
-  // Lọc dữ liệu theo thời gian, trạng thái, phương thức và tìm kiếm
+  // Chỉ lọc client-side theo phương thức thanh toán (backend đã lọc theo thời gian, trạng thái và từ khóa)
   const filteredOrders = useMemo(() => {
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const startOfYesterday = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000);
-    const startOf7DaysAgo = new Date(startOfToday.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-
-    return orders.filter((order) => {
-      // 1. Lọc theo thời gian
-      const orderDate = new Date(order.createdAt);
-      if (periodFilter === "today" && orderDate < startOfToday) return false;
-      if (periodFilter === "yesterday" && (orderDate < startOfYesterday || orderDate >= startOfToday))
-        return false;
-      if (periodFilter === "week" && orderDate < startOf7DaysAgo) return false;
-      if (periodFilter === "month" && orderDate < startOfMonth) return false;
-
-      // 2. Lọc theo trạng thái
-      if (statusFilter !== "ALL" && order.status !== statusFilter) return false;
-
-      // 3. Lọc theo phương thức thanh toán
-      if (paymentFilter !== "ALL" && order.paymentMethod !== paymentFilter) return false;
-
-      // 4. Tìm kiếm từ khóa
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchCode = order.orderCode?.toLowerCase().includes(q);
-        const matchTable = order.tableNumber?.toLowerCase().includes(q);
-        const matchPhone = order.customerPhone?.includes(q);
-        const matchCustomer = order.customerName?.toLowerCase().includes(q);
-        if (!matchCode && !matchTable && !matchPhone && !matchCustomer) return false;
-      }
-
-      return true;
-    });
-  }, [orders, periodFilter, statusFilter, paymentFilter, searchQuery]);
+    if (paymentFilter === "ALL") return orders;
+    return orders.filter((order) => order.paymentMethod === paymentFilter);
+  }, [orders, paymentFilter]);
 
   // Thống kê nhanh
   const kpiStats = useMemo(() => {
     const completed = filteredOrders.filter((o) => o.status === "COMPLETED");
+    const paidCompleted = completed.filter((o) => o.paymentStatus !== "REFUNDED");
     const cancelled = filteredOrders.filter((o) => o.status === "CANCELLED");
     const serving = filteredOrders.filter((o) => o.status !== "COMPLETED" && o.status !== "CANCELLED");
 
-    const totalRevenue = completed.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
-    const avgOrderValue = completed.length > 0 ? Math.round(totalRevenue / completed.length) : 0;
+    const totalRevenue = paidCompleted.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+    const avgOrderValue = paidCompleted.length > 0 ? Math.round(totalRevenue / paidCompleted.length) : 0;
 
     return {
       revenue: totalRevenue,
-      completedCount: completed.length,
+      completedCount: paidCompleted.length,
       servingCount: serving.length,
       cancelledCount: cancelled.length,
       avgOrderValue,
@@ -296,7 +306,10 @@ export default function AdminOrdersPage() {
               type="text"
               placeholder="Mã đơn, bàn, SĐT, tên..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(0);
+              }}
               className="w-full pl-10 pr-4 py-2.5 bg-gray-50/70 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-orange-500 focus:bg-white outline-none transition"
             />
           </div>
@@ -304,7 +317,10 @@ export default function AdminOrdersPage() {
           {/* Lọc thời gian */}
           <select
             value={periodFilter}
-            onChange={(e) => setPeriodFilter(e.target.value)}
+            onChange={(e) => {
+              setPeriodFilter(e.target.value);
+              setPage(0);
+            }}
             className="bg-white border border-gray-300 text-gray-800 text-sm font-medium rounded-xl px-3.5 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
           >
             <option value="all">Thời gian: Tất cả</option>
@@ -317,7 +333,10 @@ export default function AdminOrdersPage() {
           {/* Lọc trạng thái đơn */}
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(0);
+            }}
             className="bg-white border border-gray-300 text-gray-800 text-sm font-medium rounded-xl px-3.5 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
           >
             <option value="ALL">Trạng thái: Tất cả</option>
@@ -331,18 +350,33 @@ export default function AdminOrdersPage() {
           {/* Lọc phương thức thanh toán */}
           <select
             value={paymentFilter}
-            onChange={(e) => setPaymentFilter(e.target.value)}
+            onChange={(e) => {
+              setPaymentFilter(e.target.value);
+              setPage(0);
+            }}
             className="bg-white border border-gray-300 text-gray-800 text-sm font-medium rounded-xl px-3.5 py-2.5 outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
           >
             <option value="ALL">Phương thức: Tất cả</option>
             <option value="CASH">Tiền mặt</option>
             <option value="VIETQR">VietQR / Chuyển khoản</option>
+            <option value="VNPAY">VNPay Online</option>
+            <option value="CREDIT_CARD">Thẻ (POS)</option>
           </select>
         </div>
 
         <div className="flex items-center justify-between text-xs text-gray-500 pt-1">
           <span>
-            Tìm thấy <strong>{filteredOrders.length}</strong> hóa đơn phù hợp
+            {paymentFilter === "ALL" ? (
+              <>
+                Tìm thấy <strong>{totalElements}</strong> hóa đơn phù hợp (đang hiển thị{" "}
+                <strong>{filteredOrders.length}</strong> trên trang)
+              </>
+            ) : (
+              <>
+                Hiển thị <strong>{filteredOrders.length}</strong> hóa đơn phù hợp trên trang hiện tại (tổng{" "}
+                <strong>{totalElements}</strong> hóa đơn theo bộ lọc máy chủ)
+              </>
+            )}
           </span>
           {(searchQuery || statusFilter !== "ALL" || periodFilter !== "all" || paymentFilter !== "ALL") && (
             <button
@@ -352,6 +386,7 @@ export default function AdminOrdersPage() {
                 setStatusFilter("ALL");
                 setPeriodFilter("all");
                 setPaymentFilter("ALL");
+                setPage(0);
               }}
               className="text-orange-600 font-semibold hover:underline cursor-pointer"
             >
@@ -382,12 +417,17 @@ export default function AdminOrdersPage() {
                 <tr key={order.id} className="hover:bg-orange-50/30 transition-colors">
                   <td className="py-4 px-6 font-bold text-gray-900">
                     #{order.orderCode}
+                    {order.paymentStatus === "REFUNDED" && (
+                      <span className="ml-1.5 inline-block rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                        Đã hoàn tiền
+                      </span>
+                    )}
                   </td>
                   <td className="py-4 px-6 font-semibold text-gray-800">
                     {order.tableNumber ? `Bàn ${order.tableNumber}` : "Mang về"}
                   </td>
                   <td className="py-4 px-6 text-gray-500 text-xs">
-                    {new Date(order.createdAt).toLocaleString("vi-VN")}
+                    {new Date(order.paidAt || order.createdAt).toLocaleString("vi-VN")}
                   </td>
                   <td className="py-4 px-6">
                     {order.customerPhone ? (
@@ -404,6 +444,10 @@ export default function AdminOrdersPage() {
                       className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-bold ${
                         order.paymentMethod === "VIETQR"
                           ? "bg-blue-100 text-blue-700"
+                          : order.paymentMethod === "VNPAY"
+                          ? "bg-sky-100 text-sky-700"
+                          : order.paymentMethod === "CREDIT_CARD"
+                          ? "bg-indigo-100 text-indigo-700"
                           : order.paymentMethod === "CASH"
                           ? "bg-emerald-100 text-emerald-700"
                           : "bg-gray-100 text-gray-600"
@@ -411,6 +455,10 @@ export default function AdminOrdersPage() {
                     >
                       {order.paymentMethod === "VIETQR"
                         ? "VietQR"
+                        : order.paymentMethod === "VNPAY"
+                        ? "VNPay"
+                        : order.paymentMethod === "CREDIT_CARD"
+                        ? "Thẻ POS"
                         : order.paymentMethod === "CASH"
                         ? "Tiền mặt"
                         : "Chưa TT"}
@@ -497,6 +545,10 @@ export default function AdminOrdersPage() {
         onClose={() => {
           setIsModalOpen(false);
           setSelectedOrder(null);
+        }}
+        onOrderUpdated={(updated) => {
+          setSelectedOrder(updated);
+          void loadData();
         }}
       />
     </div>

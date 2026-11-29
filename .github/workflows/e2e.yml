@@ -121,14 +121,14 @@ jobs:
           AWS_SSH_KEY: ${{ secrets.AWS_SSH_KEY }}
         run: |
           mkdir -p ~/.ssh
-          printf '%s\n' "$AWS_SSH_KEY" > ~/.ssh/aws_deploy_key
+          printf '%s\n' "$AWS_SSH_KEY" | tr -d '\r' > ~/.ssh/aws_deploy_key
           chmod 600 ~/.ssh/aws_deploy_key
           ssh -o StrictHostKeyChecking=no -i ~/.ssh/aws_deploy_key "$AWS_USER@$AWS_HOST" '
             set -e
             cd ~/Smart-POS
             git fetch origin main
-            git checkout main
-            git pull origin main
+            git checkout -f main
+            git reset --hard origin/main
             chmod +x update.sh
             ./update.sh
           '

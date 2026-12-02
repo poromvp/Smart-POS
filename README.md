@@ -8,10 +8,13 @@ Giảng viên hướng dẫn: **ThS. Trần Đình Nghĩa**
 
 Smart POS & KDS số hóa quy trình phục vụ nhà hàng: khách gọi món qua QR tại bàn, bếp xử lý từng món trên KDS, thu ngân thanh toán trên POS, quản lý theo dõi thực đơn, kho, công thức định lượng (BOM), khách hàng và khuyến mãi.
 
-- Repository: [poromvp/Smart-POS](https://github.com/poromvp/Smart-POS).
-- Cơ sở thiết kế: [Báo cáo tiến độ lần 1](docs/academic/DACN_08_Nhom2B_BC_01.docx).
-- Liên hệ: **Lê Quang Kiệt**, MSSV **3123410180**, quangkietle382@gmail.com / 3123410180@sv.sgu.edu.vn.
-- **Cập nhật ngày 13/11/2026**, đối chiếu mã nguồn tại commit `c7c85eb` và cấu hình trong checkout hiện tại. Đây là mô tả hiện thực; lần cập nhật tài liệu này không chạy lại toàn bộ hệ thống hoặc bộ test.
+- Repository: [poromvp/Smart-POS](https://github.com/poromvp/Smart-POS)
+- Live Cloud URL (Demo): `http://3.24.19.157` (Đăng nhập: `http://3.24.19.157/login` · QR Bàn 01: `http://3.24.19.157/menu?table=01`)
+- Video Demo E2E (3–5 phút): *(Chờ nhóm gắn link video demo sau khi quay bản hoàn chỉnh)*
+- Hướng dẫn triển khai Cloud: [DEPLOY_GUIDE.md](DEPLOY_GUIDE.md)
+- Cơ sở thiết kế: [Báo cáo tiến độ lần 1](docs/academic/DACN_08_Nhom2B_BC_01.docx)
+- Liên hệ: **Lê Quang Kiệt**, MSSV **3123410180**, quangkietle382@gmail.com / 3123410180@sv.sgu.edu.vn
+- **Cập nhật ngày 02/12/2026** theo mã nguồn và cấu hình triển khai hiện tại trong repository. Đây là tài liệu phản ánh đúng hiện thực mã nguồn; các kết quả kiểm thử lịch sử được ghi rõ ngày thực hiện.
 
 ## Mục lục
 
@@ -39,23 +42,23 @@ Phạm vi đồ án phục vụ **01 cửa hàng mì cay độc lập** trong 12
 | Kho và BOM                       | Quản lý nguyên liệu, công thức, nhập hàng, điều chỉnh và lịch sử kho; Sales gọi Catalog qua OpenFeign                           | **Trừ kho khi hoàn tất đơn/checkout**, không phải lúc bắt đầu chế biến                                    |
 | Chống trừ kho lặp                | Catalog kiểm tra `orderCode` + `SALE_DEDUCT` sau khi khóa nguyên liệu; Sales xử lý trường hợp đã trừ                            | Chưa phải giao dịch phân tán nguyên tử hoặc Saga hoàn chỉnh                                               |
 | Khách hàng, khuyến mãi, thống kê | Có API và giao diện, tích/đổi điểm, điều kiện voucher và thống kê bán hàng                                                      | Cần đối chiếu báo cáo test theo đúng phiên bản nghiệm thu                                                 |
-| Kiểm thử                         | Unit/integration backend, 8 file test frontend, 6 file E2E Playwright và GitHub Actions                                         | Có bộ test không đồng nghĩa mọi chức năng đã được nghiệm thu                                              |
+| Kiểm thử                         | Unit/integration backend, 8 file test frontend, 7 file E2E Playwright và GitHub Actions                                         | Có bộ test không đồng nghĩa mọi chức năng đã được nghiệm thu                                              |
 
 Nguồn chính: [Auth context](frontend/src/lib/auth-context.tsx), [POS](frontend/src/app/pos/page.tsx), [KDS](frontend/src/app/kds/page.tsx), [OrderServiceImpl](backend/services/sales-service/src/main/java/com/smartpos/sales_service/service/impl/OrderServiceImpl.java), [InventoryServiceImpl](backend/services/catalog-inventory-service/src/main/java/com/smartpos/cataloginventory/service/impl/InventoryServiceImpl.java).
 
 ## 2. Thành viên và phân công
 
-Danh sách thành viên lấy theo trang hành chính của báo cáo lần 1. Phân công dưới đây được cập nhật theo thông tin thành viên cung cấp; những nhiệm vụ chưa rõ và tỷ lệ đóng góp cần nhóm xác nhận bổ sung.
+Danh sách thành viên theo học phần **262701-DACN-08-Nhom2B** (Đề tài 08 — Nhà hàng, Gọi món QR & Bếp: Smart POS & KDS). Bảng dưới ghi nhận vai trò chính; tỷ lệ `%` đóng góp chi tiết (tổng bằng `100%`) được đối chiếu theo biên bản phân công có chữ ký của các thành viên trong báo cáo cuối kỳ.
 
-| MSSV       | Thành viên        | Vai trò / phạm vi công việc                         | Đóng góp thực tế lần 2 |
-| ---------- | ----------------- | --------------------------------------------------- | ---------------------- |
-| 3123410180 | Lê Quang Kiệt     | Nhóm trưởng; nhiệm vụ lập trình cụ thể chờ xác nhận | Chờ nhóm xác nhận      |
-| 3123410015 | Đỗ Trần Huy Bảo   | Chờ xác nhận phạm vi công việc                      | Chờ nhóm xác nhận      |
-| 3123410194 | Nguyễn Hoàng Lập  | Frontend — phần gọi món bằng QR (QR Ordering)       | Chờ nhóm xác nhận      |
-| 3123410242 | Nguyễn Trọng Nhân | Lead Frontend                                       | Chờ nhóm xác nhận      |
-| 3123410179 | Lâm Tuấn Kiệt     | Chờ xác nhận phạm vi công việc                      | Chờ nhóm xác nhận      |
+| MSSV       | Thành viên        | Vai trò / phạm vi công việc                                  | Tỷ lệ đóng góp |
+| ---------- | ----------------- | ------------------------------------------------------------ | -------------- |
+| 3123410180 | Lê Quang Kiệt     | Nhóm trưởng                                                  | *(Theo biên bản nộp)* |
+| 3123410015 | Đỗ Trần Huy Bảo   | Backend / Hệ thống *(bổ sung phạm vi chi tiết theo biên bản)* | *(Theo biên bản nộp)* |
+| 3123410194 | Nguyễn Hoàng Lập  | Frontend — Phân hệ gọi món QR (QR Ordering)                  | *(Theo biên bản nộp)* |
+| 3123410242 | Nguyễn Trọng Nhân | Lead Frontend                                                | *(Theo biên bản nộp)* |
+| 3123410179 | Lâm Tuấn Kiệt     | Backend / Kiểm thử *(bổ sung phạm vi chi tiết theo biên bản)* | *(Theo biên bản nộp)* |
 
-Nhóm cần bổ sung người phụ trách Backend, CSDL và các module còn lại, đồng thời xác nhận tỷ lệ đóng góp thực tế với **tổng bằng 100%**. Chưa gán thêm KDS, bộ đếm hoặc cảnh báo trễ vào phân công của Nguyễn Hoàng Lập khi chưa được xác nhận. Không tự chuyển mức 20%/người của lần 1 sang giai đoạn lập trình. Đề tài hiện không có phân hệ AI/IoT.
+> **Lưu ý phạm vi đề tài:** Đề tài tập trung vào luồng nghiệp vụ nhà hàng Smart POS & KDS (QR tại bàn, KDS realtime, POS, kho/BOM, khuyến mãi, khách hàng) và không sử dụng phân hệ AI/IoT.
 
 ## 3. Kiến trúc và công nghệ
 
@@ -139,25 +142,50 @@ Smart-POS/
 │       ├── auth-service/
 │       ├── catalog-inventory-service/
 │       └── sales-service/
-├── frontend/                 # Next.js và unit tests
-├── e2e/                      # Playwright, fixtures, page objects, script chạy local
-├── init-scripts/             # SQL 01–05: tạo DB, seed, migration Sales/Auth
-├── database/dbdiagram       # Thiết kế dữ liệu
+├── frontend/                 # Next.js 16 và unit tests (8 file test)
+├── e2e/                      # Playwright (7 file spec), fixtures, page objects, script chạy local
+├── nginx/                    # nginx.conf reverse proxy cổng 80 cho Frontend, Gateway và WebSocket
+├── init-scripts/             # SQL 01–05: tạo DB, seed data, migration Sales/Auth
+├── database/dbdiagram        # Thiết kế dữ liệu
+├── reports/                  # Ảnh và dữ liệu minh chứng nghiệm thu (payment-bom-evidence)
 ├── docs/
-│   ├── academic/            # Báo cáo học phần
-│   ├── architecture/        # Đặc tả, sơ đồ, wireframe
-│   ├── services/            # Tài liệu từng service
-│   └── testing/             # Kế hoạch và báo cáo kiểm thử
+│   ├── academic/             # Báo cáo học phần
+│   ├── architecture/         # Đặc tả, sơ đồ, wireframe
+│   ├── services/             # Tài liệu từng service
+│   └── testing/              # Kế hoạch và báo cáo kiểm thử
 ├── .github/workflows/e2e.yml
-├── .env.example
-├── docker-compose.yml       # PostgreSQL + pgAdmin
-├── docker-compose.full.yml  # PostgreSQL + pgAdmin + Gateway
-└── docker-compose.e2e.yml   # PostgreSQL riêng cho E2E, cổng 5434
+├── .env.example              # Mẫu biến môi trường phát triển cục bộ
+├── .env.production.example   # Mẫu biến môi trường triển khai Docker Production
+├── deploy.sh                 # Script triển khai tự động trên Ubuntu VPS
+├── DEPLOY_GUIDE.md           # Hướng dẫn triển khai Cloud từng bước
+├── docker-compose.yml        # PostgreSQL + pgAdmin (dùng khi phát triển/debug trên host)
+├── docker-compose.full.yml   # PostgreSQL + pgAdmin + Gateway
+├── docker-compose.prod.yml   # Full-stack 7 container (Postgres, 3 Service, Gateway, Frontend, Nginx)
+└── docker-compose.e2e.yml    # PostgreSQL riêng cho E2E, cổng 5434
 ```
 
 ## 5. Thiết lập môi trường
 
-### 5.1. Chuẩn bị
+### 5.0. Khởi chạy toàn hệ thống bằng Docker (Full-Stack / Production)
+
+Để dựng trọn bộ **7 container** (PostgreSQL 16 kèm Seed Data, Auth Service, Catalog & Inventory Service, Sales Service, API Gateway, Next.js Frontend và Nginx cổng `80`) chỉ bằng một lệnh Compose:
+
+```powershell
+# Chuẩn bị file biến môi trường production (nếu chưa có)
+if (-not (Test-Path .env)) { Copy-Item .env.production.example .env }
+
+# Build và khởi động toàn bộ hệ thống
+docker compose -f docker-compose.prod.yml up -d --build
+
+# Kiểm tra trạng thái container
+docker compose -f docker-compose.prod.yml ps
+```
+
+Sau khi các container khởi động xong, truy cập hệ thống qua Nginx tại `http://localhost` (hoặc `http://<IP_MÁY_CHỦ>` trên Cloud). Trên máy chủ Ubuntu VPS, có thể chạy trực tiếp `./deploy.sh` theo hướng dẫn chi tiết tại [DEPLOY_GUIDE.md](DEPLOY_GUIDE.md).
+
+> **Lưu ý:** File [docker-compose.yml](docker-compose.yml) mặc định chỉ khởi chạy `postgres` và `pgadmin` phục vụ quá trình phát triển và debug từng ứng dụng Spring Boot/Next.js trực tiếp trên máy host (xem mục 5.1–5.4 bên dưới).
+
+### 5.1. Chuẩn bị môi trường phát triển cục bộ (Dev trên Host)
 
 Cài Git, Docker Desktop/Engine với Compose v2, JDK 21 và Node.js 22 theo môi trường CI. Có thể dùng Maven cài sẵn hoặc wrapper tại backend. Các lệnh dưới chạy bằng PowerShell ở thư mục gốc repository.
 
@@ -273,15 +301,16 @@ Các địa chỉ chỉ hoạt động khi ứng dụng khởi động thành c�
 
 Theo [Auth initializer](backend/services/auth-service/src/main/java/com/smartpos/auth_service/config/DataInitializer.java), các tài khoản sau được tạo nếu username chưa tồn tại:
 
-| Vai trò         | Username                              | Mật khẩu seed mặc định                       |
-| --------------- | ------------------------------------- | -------------------------------------------- |
-| ADMIN           | `admin`, `admin02`                    | `12345678`                                   |
-| MANAGER         | `manager01`, `manager02`              | `12345678`                                   |
-| CHEF            | `chef01`, `chef02`, `chef03`          | `12345678`                                   |
-| CASHIER         | `cashier01`, `cashier02`, `cashier03` | `12345678`                                   |
-| WAITER          | `waiter01`, `waiter02`, `waiter03`    | `12345678`                                   |
-| PART_TIME       | `parttime01`                          | `12345678`                                   |
-| CASHIER bị khóa | `locked_staff`                        | `12345678` — dùng kiểm thử từ chối đăng nhập |
+| Vai trò         | Username                              | Mật khẩu seed mặc định                       | Trang mở mặc định |
+| --------------- | ------------------------------------- | -------------------------------------------- | ----------------- |
+| ADMIN           | `admin`, `admin02`                    | `12345678`                                   | `/admin` (Toàn quyền mọi phân hệ) |
+| MANAGER         | `manager01`, `manager02`              | `12345678`                                   | `/admin` (Truy cập thêm `/pos`, `/kds`) |
+| CHEF            | `chef01`, `chef02`, `chef03`          | `12345678`                                   | `/kds` |
+| CASHIER         | `cashier01`, `cashier02`, `cashier03` | `12345678`                                   | `/pos` |
+| WAITER          | `waiter01`, `waiter02`, `waiter03`    | `12345678`                                   | `/order-taking` |
+| PART_TIME       | `parttime01`                          | `12345678`                                   | Theo quyền được gán |
+| CASHIER bị khóa | `locked_staff`                        | `12345678` — dùng kiểm thử từ chối đăng nhập | Bị chặn đăng nhập |
+| Khách tại bàn   | *(Không cần tài khoản)*               | —                                            | `/menu?table=01` |
 
 `SEED_ADMIN_USERNAME` thay username quản trị chính; `SEED_ADMIN_PASSWORD` được dùng làm mật khẩu chung cho các tài khoản **mới tạo** trong initializer. Đổi biến này không đặt lại mật khẩu tài khoản đã tồn tại. Bảng mô tả seed, không xác nhận dữ liệu trong database riêng của từng máy.
 
@@ -344,7 +373,7 @@ Backend có test Auth/RBAC, Gateway routing/filter/rate limit, Catalog/BOM/kho, 
 
 ### 8.2. E2E Playwright và CI
 
-[E2E](e2e) có **27 ca khai báo trong 6 file spec**: Auth/RBAC; QR trên mobile; QR → KDS → POS → BOM; kho/BOM/nhập hàng; quản trị; Gateway/bảo mật/STOMP/concurrency. Playwright chạy một worker, project mobile QR và desktop Chromium; lưu trace, ảnh và video khi lỗi.
+[E2E](e2e) hiện có **7 file spec** trong [e2e/tests](e2e/tests): Auth/RBAC (`01`); QR trên mobile (`02`); QR → KDS → POS → BOM (`03`); kho/BOM/nhập hàng (`04`); quản trị (`05`); Gateway/bảo mật/STOMP/concurrency (`06`); và thu thập ảnh minh chứng báo cáo (`07-report-evidence.spec.ts`). Playwright chạy một worker, project mobile QR và desktop Chromium; lưu trace, ảnh và video khi lỗi.
 
 Chuẩn bị dependency:
 
@@ -377,10 +406,9 @@ npm --prefix e2e run report
 
 ### 8.3. Tình trạng bằng chứng
 
-- Lần cập nhật README này chỉ rà mã nguồn/cấu hình và báo cáo có sẵn, **không chạy lại test**.
-- Log cục bộ ngày 10/11/2026 ghi backend `BUILD SUCCESS`; frontend ghi **37 test pass, 0 fail**. Đây là kết quả lịch sử, không bảo đảm checkout ngày 13/11 có cùng kết quả.
-- Metadata E2E cục bộ `.last-run.json` ngày 13/11 ghi `passed`, danh sách lỗi rỗng. File này không ghi phạm vi ca chạy hoặc commit, nên không dùng riêng nó để khẳng định toàn bộ 27 ca đã pass.
-- [Báo cáo 99 test](docs/testing/bao-cao-danh-gia-kiem-thu.md) là tài liệu đã có; bộ test hiện đã mở rộng. Khi nghiệm thu cần đính kèm report đầy đủ, thời gian, môi trường và commit của lượt chạy thay vì coi 99 là tổng hiện tại.
+- Bộ ảnh và JSON minh chứng luồng POS → KDS → thanh toán → trừ kho BOM (`01`–`11`, `data.json`, `HUONG-DAN.txt`) đã được xuất tại [reports/payment-bom-evidence](reports/payment-bom-evidence) ngày 29/11/2026 (lưu ý: `HUONG-DAN.txt` có cảnh báo lỗi lệch múi giờ `420` phút ở bộ đếm KDS khi chụp).
+- Log cục bộ lịch sử ngày 10/11/2026 ghi backend `BUILD SUCCESS`; frontend ghi **37 test pass, 0 fail** (chưa đại diện cho các commit sau ngày 10/11/2026 nếu chưa chạy lại).
+- [Báo cáo 99 test](docs/testing/bao-cao-danh-gia-kiem-thu.md) phản ánh giai đoạn trước khi mở rộng thêm các ca E2E mới; khi nghiệm thu cần đính kèm kết quả chạy từ checkout sạch kèm số liệu Load test (nếu có).
 
 ## 9. Giới hạn và công việc còn lại
 
@@ -388,22 +416,23 @@ npm --prefix e2e run report
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Giá món từ client       | Sales vẫn dùng `basePrice`/`modifierTotal` từ request khi tạo/thêm món; cần kiểm tra giá từ Catalog phía server                         |
 | Truy cập QR theo bàn    | Có kiểm tra dạng tham số bàn và phân biệt route công khai; chưa có token ký/phiên bàn chống giả mạo quyền truy cập                      |
-| Thời điểm trừ BOM       | Đã tích hợp khi hoàn tất/checkout; cần thống nhất với yêu cầu ban đầu trừ lúc bắt đầu chế biến                                          |
-| Nhất quán Sales–Catalog | Có khóa, kiểm tra trùng, xử lý lỗi và optimistic locking; cần cơ chế khôi phục khi một DB commit còn DB kia thất bại                    |
-| Trạng thái đơn          | Có chặn sửa đơn đã hoàn tất/hủy; cần rà đầy đủ các chuyển trạng thái hợp lệ, không coi đây là state machine hoàn chỉnh                  |
-| Thanh toán ngân hàng    | Có lưu thanh toán và xác nhận chuyển khoản thủ công; chưa có xác minh giao dịch ngân hàng tự động                                       |
-| Vận hành                | Compose “full” chưa đóng gói cả ba service và frontend; rate limit nằm trong bộ nhớ từng Gateway; DB dùng chung instance                |
-| Cấu hình                | Mẫu `PORT=8088` cần ghi đè ở Sales; seed Auth không chỉ giới hạn profile dev; cần quản lý secret và giới hạn cổng nội bộ khi triển khai |
-| Nghiệm thu              | Cần báo cáo test gắn commit, kiểm đếm dữ liệu thật, video demo và xác nhận phân công/đóng góp                                           |
-
-Các nhận xét trên dựa trên mã nguồn; không phải tất cả đều đã được tái hiện bằng kiểm thử runtime trong lần cập nhật này.
+| Thời điểm trừ BOM       | Hiện trừ khi hoàn tất/checkout trên POS; chưa trừ ngay khi bếp bấm Hoàn thành trên KDS                                                  |
+| Tính năng nâng cao ĐT08 | Chưa có tự động khóa `"Hết hàng"` trên QR khi nguyên liệu về `0`, chưa có âm thanh chuông KDS, và chưa có tách/gộp bàn trên POS         |
+| Bộ đếm KDS & Múi giờ    | Cần đồng bộ múi giờ (`TZ=Asia/Ho_Chi_Minh`) / chuẩn hóa offset ISO từ backend để tránh lệch giờ trên màn hình KDS                       |
+| Nhất quán Sales–Catalog | Có khóa bi quan, kiểm tra trùng `SALE_DEDUCT`, xử lý lỗi và optimistic locking; cần cơ chế bù trừ/Saga khi một DB commit còn DB kia lỗi |
+| Trạng thái đơn          | Có chặn sửa đơn đã hoàn tất/hủy; cần rà đầy đủ các chuyển trạng thái hợp lệ thành state machine chặt chẽ                                |
+| Thanh toán ngân hàng    | Có lưu thanh toán và xác nhận chuyển khoản thủ công; chưa có webhook đối soát ngân hàng tự động                                         |
+| Kiểm thử tải (NFR)      | Đã có unit/integration/E2E Playwright; cần bổ sung báo cáo Load test (p95, throughput)                                                  |
+| Vận hành & Compose      | `docker-compose.yml` mới gồm DB + pgAdmin (full stack hiện nằm ở `docker-compose.prod.yml`); rate limit lưu in-memory từng Gateway      |
+| Cấu hình & Nghiệm thu   | Mẫu `PORT=8088` cần ghi đè ở Sales khi chạy local; cần hoàn thiện bảng phân công `%` (tổng 100%) và gắn link Video Demo 3–5 phút        |
 
 ## 10. Tài liệu và bàn giao
 
-- [Báo cáo lần 1](docs/academic/DACN_08_Nhom2B_BC_01.docx), [yêu cầu học phần](docs/academic/smartpos_required.pdf).
-- [Thiết kế dữ liệu](database/dbdiagram), [sơ đồ](docs/architecture/diagrams), [wireframe](docs/architecture/ui/wireframes).
-- [Đặc tả Sales–Catalog](docs/architecture/SALES_CATALOG_INTEGRATION_SPEC.md); đọc cùng code hiện tại vì thời điểm trừ kho đã khác thiết kế ban đầu.
-- [Tài liệu Sales/frontend](docs/services/sales-service/bao-cao-kiem-tra-hoan-thanh-sales-va-frontend.md), [đánh giá Catalog](docs/services/catalog-inventory-service/CATALOG_INVENTORY_EVALUATION.md).
-- [Kế hoạch E2E](docs/testing/ke-hoach-e2e-test.md), [kế hoạch unit/integration](docs/testing/ke-hoach-unit-test-va-integration-test.md), [báo cáo kiểm thử](docs/testing/bao-cao-danh-gia-kiem-thu.md).
+- **Live Cloud URL:** `http://3.24.19.157` (đăng nhập tại `/login`, gọi món bàn 01 tại `/menu?table=01`).
+- **Hướng dẫn triển khai & script:** [DEPLOY_GUIDE.md](DEPLOY_GUIDE.md), [deploy.sh](deploy.sh), [docker-compose.prod.yml](docker-compose.prod.yml), [nginx.conf](nginx/nginx.conf).
+- **Báo cáo học phần:** [Báo cáo lần 1](docs/academic/DACN_08_Nhom2B_BC_01.docx), [yêu cầu học phần](docs/academic/smartpos_required.pdf).
+- **Thiết kế & kiến trúc:** [Thiết kế dữ liệu](database/dbdiagram), [sơ đồ](docs/architecture/diagrams), [wireframe](docs/architecture/ui/wireframes), [đặc tả Sales–Catalog](docs/architecture/SALES_CATALOG_INTEGRATION_SPEC.md).
+- **Tài liệu kỹ thuật từng service:** [Sales/frontend](docs/services/sales-service/bao-cao-kiem-tra-hoan-thanh-sales-va-frontend.md), [đánh giá Catalog](docs/services/catalog-inventory-service/CATALOG_INVENTORY_EVALUATION.md).
+- **Kiểm thử & minh chứng:** [Kế hoạch E2E](docs/testing/ke-hoach-e2e-test.md), [kế hoạch unit/integration](docs/testing/ke-hoach-unit-test-va-integration-test.md), [báo cáo kiểm thử](docs/testing/bao-cao-danh-gia-kiem-thu.md), [ảnh minh chứng POS/BOM](reports/payment-bom-evidence).
 
-Trước bàn giao, xác nhận phân công và tỷ lệ đóng góp tổng 100%; chạy lại từ checkout sạch; lưu kết quả test/UI/API/DB; chốt các giới hạn được chấp nhận và gắn link video/Public URL nếu có. README chưa xác nhận Public URL hoặc video demo đã được cung cấp.
+Trước buổi chấm báo cáo, nhóm cần xác nhận tỷ lệ đóng góp tổng `100%` kèm chữ ký tươi trong quyển báo cáo, kiểm tra lại toàn bộ container trên server Cloud (`http://3.24.19.157`), và bổ sung link Video Demo E2E 3–5 phút vào phần đầu README.

@@ -11,6 +11,7 @@ export interface ProductVariantResponse {
   priceAdjustment: number;
   finalPrice: number;
   sku?: string;
+  inStock?: boolean;
 }
 
 export interface ModifierOptionResponse {
@@ -38,6 +39,7 @@ export interface ProductDetailResponse {
   imageUrl?: string;
   description?: string;
   isActive: boolean;
+  inStock?: boolean;
   createdAt?: string;
   variants: ProductVariantResponse[];
   modifierGroups: ModifierGroupResponse[];

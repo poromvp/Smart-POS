@@ -1,15 +1,18 @@
 package com.smartpos.cataloginventory.service.impl;
 
 import com.smartpos.cataloginventory.domain.Category;
+import com.smartpos.cataloginventory.domain.Ingredient;
 import com.smartpos.cataloginventory.domain.ModifierGroup;
 import com.smartpos.cataloginventory.domain.Product;
 import com.smartpos.cataloginventory.domain.ProductVariant;
+import com.smartpos.cataloginventory.domain.Recipe;
 import com.smartpos.cataloginventory.dto.request.ProductCreateRequest;
 import com.smartpos.cataloginventory.dto.request.ProductUpdateRequest;
 import com.smartpos.cataloginventory.dto.request.ProductVariantRequest;
 import com.smartpos.cataloginventory.dto.response.CategoryMenuResponse;
 import com.smartpos.cataloginventory.dto.response.ProductDetailResponse;
 import com.smartpos.cataloginventory.dto.response.ProductSummaryResponse;
+import com.smartpos.cataloginventory.dto.response.ProductVariantResponse;
 import com.smartpos.cataloginventory.exception.DuplicateResourceException;
 import com.smartpos.cataloginventory.exception.InvalidOperationException;
 import com.smartpos.cataloginventory.exception.ResourceNotFoundException;
@@ -20,6 +23,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -98,6 +102,24 @@ public class ProductServiceImpl implements ProductService {
         // 2. Lấy toàn bộ món ăn đang kinh doanh kèm chi tiết Size và Topping (đã tối ưu truy vấn)
         List<Product> activeProducts = productRepository.findActiveMenuProducts();
 
+        // 2b. Tải công thức BOM theo món và theo size để tính trạng thái còn hàng (inStock)
+        List<Long> productIds = activeProducts.stream().map(Product::getId).toList();
+        List<Long> variantIds = activeProducts.stream()
+                .filter(p -> p.getVariants() != null)
+                .flatMap(p -> p.getVariants().stream())
+                .map(ProductVariant::getId)
+                .toList();
+
+        Map<Long, List<Recipe>> baseRecipesByProductId = productIds.isEmpty()
+                ? Collections.emptyMap()
+                : recipeRepository.findBaseRecipesByProductIdsWithIngredient(productIds).stream()
+                        .collect(Collectors.groupingBy(r -> r.getProduct().getId()));
+
+        Map<Long, List<Recipe>> variantRecipesByVariantId = variantIds.isEmpty()
+                ? Collections.emptyMap()
+                : recipeRepository.findByVariantIdsWithIngredient(variantIds).stream()
+                        .collect(Collectors.groupingBy(r -> r.getVariant().getId()));
+
         // 3. Gom nhóm sản phẩm theo categoryId
         Map<Long, List<Product>> productsByCategory = activeProducts.stream()
                 .collect(Collectors.groupingBy(p -> p.getCategory().getId()));
@@ -113,6 +135,17 @@ public class ProductServiceImpl implements ProductService {
                                     .filter(g -> Boolean.TRUE.equals(g.getIsActive()))
                                     .toList());
                         }
+                        boolean baseInStock = areRecipesInStock(baseRecipesByProductId.get(resp.getId()));
+                        if (resp.getVariants() != null && !resp.getVariants().isEmpty()) {
+                            for (ProductVariantResponse variantResp : resp.getVariants()) {
+                                boolean variantInStock = areRecipesInStock(variantRecipesByVariantId.get(variantResp.getId()));
+                                variantResp.setInStock(baseInStock && variantInStock);
+                            }
+                            resp.setInStock(resp.getVariants().stream()
+                                    .anyMatch(v -> Boolean.TRUE.equals(v.getInStock())));
+                        } else {
+                            resp.setInStock(baseInStock);
+                        }
                         return resp;
                     })
                     .toList();
@@ -124,6 +157,24 @@ public class ProductServiceImpl implements ProductService {
                     .products(productResponses)
                     .build();
         }).toList();
+    }
+
+    private boolean areRecipesInStock(List<Recipe> recipes) {
+        if (recipes == null || recipes.isEmpty()) {
+            return true;
+        }
+        for (Recipe recipe : recipes) {
+            Ingredient ingredient = recipe.getIngredient();
+            if (ingredient == null || !Boolean.TRUE.equals(ingredient.getIsActive())) {
+                return false;
+            }
+            BigDecimal currentStock = ingredient.getCurrentStock() != null ? ingredient.getCurrentStock() : BigDecimal.ZERO;
+            BigDecimal needed = recipe.getQuantityNeeded() != null ? recipe.getQuantityNeeded() : BigDecimal.ZERO;
+            if (currentStock.compareTo(BigDecimal.ZERO) <= 0 || currentStock.compareTo(needed) < 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override

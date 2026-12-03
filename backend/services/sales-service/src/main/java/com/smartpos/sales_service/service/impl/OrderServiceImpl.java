@@ -914,6 +914,12 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional
     public OrderResponse addItemsToOrder(Long id, List<CreateOrderItemRequest> newItems) {
+        return addItemsToOrder(id, newItems, null);
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse addItemsToOrder(Long id, List<CreateOrderItemRequest> newItems, String promotionCode) {
         if (newItems == null || newItems.isEmpty()) {
             throw new BusinessException("Danh sách món ăn thêm mới không được rỗng.");
         }
@@ -975,9 +981,11 @@ public class OrderServiceImpl implements OrderService {
         BigDecimal newSubtotal = (order.getSubtotal() != null ? order.getSubtotal() : BigDecimal.ZERO).add(addedSubtotal);
         order.setSubtotal(newSubtotal);
 
-        // Tính lại chiết khấu voucher nếu có
+        // Tính lại chiết khấu voucher nếu có mã mới truyền lên hoặc đơn đã gắn mã từ trước
         BigDecimal discountAmount = BigDecimal.ZERO;
-        if (order.getPromotion() != null) {
+        if (promotionCode != null && !promotionCode.isBlank()) {
+            discountAmount = applyPromotionIfPresent(order, promotionCode, newSubtotal, false);
+        } else if (order.getPromotion() != null) {
             Promotion promotion = order.getPromotion();
             BigDecimal calculated = newSubtotal.multiply(promotion.getDiscountPercent())
                     .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP);
@@ -985,8 +993,10 @@ public class OrderServiceImpl implements OrderService {
                 calculated = promotion.getMaxDiscountAmount();
             }
             discountAmount = calculated;
+            order.setDiscountAmount(discountAmount);
+        } else {
+            order.setDiscountAmount(discountAmount);
         }
-        order.setDiscountAmount(discountAmount);
 
         BigDecimal pointsDiscount = order.getPointsDiscountAmount() != null ? order.getPointsDiscountAmount() : BigDecimal.ZERO;
         BigDecimal totalAmount = newSubtotal.subtract(discountAmount).subtract(pointsDiscount);

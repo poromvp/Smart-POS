@@ -33,7 +33,10 @@ export default function KitchenTaskCard({
 }: KitchenTaskCardProps) {
   const [checked, setChecked] = useState(false);
 
-  const elapsedMs = Math.max(0, currentTime - new Date(task.startTime).getTime());
+  const parsedStart = new Date(task.startTime).getTime();
+  const elapsedMs = Number.isFinite(parsedStart)
+    ? Math.max(0, currentTime - parsedStart)
+    : 0;
   const totalSeconds = Math.floor(elapsedMs / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;

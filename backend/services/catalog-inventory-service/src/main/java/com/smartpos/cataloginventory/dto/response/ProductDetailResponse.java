@@ -21,6 +21,8 @@ public class ProductDetailResponse {
     private String imageUrl;
     private String description;
     private Boolean isActive;
+    @Builder.Default
+    private Boolean inStock = true;
     private LocalDateTime createdAt;
     private List<ProductVariantResponse> variants;
     private List<ModifierGroupResponse> modifierGroups;

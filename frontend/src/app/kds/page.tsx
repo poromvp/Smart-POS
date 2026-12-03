@@ -10,8 +10,10 @@ import {
   RefreshCw,
   ChefHat,
   Boxes,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import KitchenTaskCard, { type KitchenTask } from "@/components/kds/KitchenTaskCard";
 import ExpiryPrintModal from "@/components/kds/ExpiryPrintModal";
@@ -55,6 +57,43 @@ function determineStation(productName: string): StationId {
   return "hot";
 }
 
+function playKdsNotificationChime(audioCtxRef: React.MutableRefObject<AudioContext | null>) {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = new AudioCtx();
+    }
+    const ctx = audioCtxRef.current;
+    if (ctx.state === "suspended") {
+      void ctx.resume();
+    }
+
+    const now = ctx.currentTime;
+    const notes = [880, 1174.66]; // A5 -> D6
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+
+      gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.28, now + idx * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.45);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.14);
+      osc.stop(now + idx * 0.14 + 0.48);
+    });
+  } catch (err) {
+    console.warn("Không thể phát âm thanh thông báo KDS:", err);
+  }
+}
+
 export default function KdsPage() {
   const [activeMainView, setActiveMainView] = useState<"tasks" | "inventory">("tasks");
   const [tasks, setTasks] = useState<KitchenTask[]>([]);
@@ -66,8 +105,37 @@ export default function KdsPage() {
     undefined
   );
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const soundEnabledRef = useRef(true);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const knownTaskIdsRef = useRef<Set<string> | null>(null);
 
   const toast = useToast();
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    const unlockAudio = () => {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioCtx();
+      }
+      if (audioCtxRef.current.state === "suspended") {
+        void audioCtxRef.current.resume();
+      }
+    };
+    window.addEventListener("pointerdown", unlockAudio, { once: true });
+    window.addEventListener("keydown", unlockAudio, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlockAudio);
+      window.removeEventListener("keydown", unlockAudio);
+    };
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => setCurrentTime(Date.now()), 1000);
@@ -115,11 +183,28 @@ export default function KdsPage() {
         }
       }
 
+      if (knownTaskIdsRef.current === null) {
+        knownTaskIdsRef.current = new Set(kitchenTasks.map((t) => t.id));
+      } else {
+        const newlyArrived = kitchenTasks.filter((t) => !knownTaskIdsRef.current!.has(t.id));
+        knownTaskIdsRef.current = new Set(kitchenTasks.map((t) => t.id));
+        if (newlyArrived.length > 0) {
+          if (soundEnabledRef.current) {
+            playKdsNotificationChime(audioCtxRef);
+          }
+          const first = newlyArrived[0];
+          toast.info(
+            `Có ${newlyArrived.length} món mới cần chế biến`,
+            `${first.tableName ?? first.orderId}: ${first.quantity}× ${first.productName}`
+          );
+        }
+      }
+
       setTasks(kitchenTasks);
     } catch (err) {
       console.warn("Chưa thể đồng bộ đơn hàng với KDS:", err);
     }
-  }, []);
+  }, [toast]);
 
   useEffect(() => {
     let active = true;
@@ -228,6 +313,25 @@ export default function KdsPage() {
         showPortalLink={true}
         rightContent={
           <div className="flex items-center gap-3 text-sm">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                if (next) {
+                  playKdsNotificationChime(audioCtxRef);
+                }
+              }}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                soundEnabled
+                  ? "border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100"
+                  : "border-stone-200 bg-white text-stone-500 hover:bg-stone-100"
+              }`}
+              title={soundEnabled ? "Tắt chuông báo món mới" : "Bật chuông báo món mới"}
+            >
+              {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+              <span>{soundEnabled ? "Chuông: Bật" : "Chuông: Tắt"}</span>
+            </button>
             <button
               type="button"
               onClick={handleManualRefresh}

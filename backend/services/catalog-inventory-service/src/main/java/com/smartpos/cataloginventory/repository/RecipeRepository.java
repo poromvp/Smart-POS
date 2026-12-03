@@ -51,6 +51,12 @@ public interface RecipeRepository extends JpaRepository<Recipe, Long> {
     @Query("SELECT r FROM Recipe r JOIN FETCH r.ingredient WHERE r.product.id = :productId")
     List<Recipe> findByProductIdWithIngredient(@Param("productId") Long productId);
 
+    @Query("SELECT r FROM Recipe r JOIN FETCH r.ingredient WHERE r.product.id IN :productIds AND r.variant IS NULL AND r.modifierOption IS NULL")
+    List<Recipe> findBaseRecipesByProductIdsWithIngredient(@Param("productIds") Collection<Long> productIds);
+
+    @Query("SELECT r FROM Recipe r JOIN FETCH r.ingredient JOIN FETCH r.variant v WHERE v.id IN :variantIds")
+    List<Recipe> findByVariantIdsWithIngredient(@Param("variantIds") Collection<Long> variantIds);
+
     // Truy vấn tổng hợp định lượng khi nhận Order từ Order Service (ưu tiên công thức Topping theo món)
     @Query("SELECT r FROM Recipe r JOIN FETCH r.ingredient " +
             "LEFT JOIN FETCH r.product p " +

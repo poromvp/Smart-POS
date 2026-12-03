@@ -13,7 +13,6 @@ import {
   Tag,
   Check,
   X,
-  CreditCard,
 } from "lucide-react";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -24,7 +23,6 @@ import {
   addItemsToOrder,
   fetchOrders,
   applyPromotion,
-  createVnPayPaymentUrl,
 } from "@/lib/api";
 import type { OrderResponse, ApplyPromotionResponse } from "@/lib/types/sales";
 
@@ -45,7 +43,7 @@ function GuestCartContent() {
   const tableLabel = getGuestTableLabel(tableId);
   const tableQuery = getGuestTableQuery(tableId);
   const { cartItems, totalPrice, updateNote, updateQuantity: changeQuantity, clearCart } = useGuestCart(tableId ?? "unassigned");
-  const [submissionState, setSubmissionState] = useState<"idle" | "submitting" | "vnpay" | "success">("idle");
+  const [submissionState, setSubmissionState] = useState<"idle" | "submitting" | "success">("idle");
   const [createdOrder, setCreatedOrder] = useState<OrderResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -125,7 +123,7 @@ function GuestCartContent() {
 
       let response: OrderResponse;
       if (activeOrder) {
-        response = await addItemsToOrder(activeOrder.id, items);
+        response = await addItemsToOrder(activeOrder.id, items, appliedPromo?.code);
       } else {
         response = await createOrder({
           tableNumber: tableId,
@@ -140,52 +138,6 @@ function GuestCartContent() {
       setSubmissionState("success");
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Không thể gửi đơn hàng. Vui lòng thử lại!");
-      setSubmissionState("idle");
-    }
-  };
-
-  const handlePayWithVnPay = async () => {
-    if (!tableId || cartItems.length === 0 || submissionState !== "idle") return;
-    if (finalTotalPrice < 5000) {
-      setErrorMessage("VNPay yêu cầu giá trị thanh toán tối thiểu 5.000đ.");
-      return;
-    }
-
-    setSubmissionState("vnpay");
-    setErrorMessage(null);
-
-    try {
-      const items = buildOrderPayloadItems();
-      const existingOrders = await fetchOrders({ tableNumber: tableId }).catch(() => []);
-      const activeOrder = existingOrders.find(
-        (o) => o.status !== "COMPLETED" && o.status !== "CANCELLED"
-      );
-
-      const returnUrl = `${window.location.origin}/payment/vnpay-return`;
-      let res;
-      if (activeOrder) {
-        const updatedOrder = await addItemsToOrder(activeOrder.id, items);
-        res = await createVnPayPaymentUrl({
-          orderId: updatedOrder.id,
-          promotionCode: appliedPromo?.code,
-          returnUrl,
-        });
-      } else {
-        res = await createVnPayPaymentUrl({
-          tableNumber: tableId,
-          orderType: "DINE_IN",
-          promotionCode: appliedPromo?.code,
-          items,
-          returnUrl,
-        });
-      }
-
-      clearCart();
-      window.location.href = res.paymentUrl;
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Không thể tạo liên kết thanh toán VNPay. Vui lòng thử lại!"
-      );
       setSubmissionState("idle");
     }
   };
@@ -417,26 +369,15 @@ function GuestCartContent() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={handleSubmitOrder}
-              disabled={!tableId || cartItems.length === 0 || submissionState !== "idle"}
-              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#b42318] px-4 text-sm font-bold text-white shadow-lg shadow-red-200 transition active:scale-[0.98] hover:bg-[#8f1d15] disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-400 disabled:shadow-none cursor-pointer"
-            >
-              {submissionState === "submitting" ? <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> : <ShoppingBag size={18} aria-hidden="true" />}
-              {submissionState === "submitting" ? "Đang gửi đơn..." : tableLabel ? "Xác nhận gọi món" : "Quét mã QR để xác nhận đơn"}
-            </button>
-            <button
-              type="button"
-              onClick={handlePayWithVnPay}
-              disabled={!tableId || cartItems.length === 0 || submissionState !== "idle"}
-              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border border-sky-600 bg-sky-600 px-4 text-sm font-bold text-white shadow-lg shadow-sky-100 transition active:scale-[0.98] hover:bg-sky-700 disabled:cursor-not-allowed disabled:border-stone-200 disabled:bg-stone-200 disabled:text-stone-400 disabled:shadow-none cursor-pointer"
-            >
-              {submissionState === "vnpay" ? <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> : <CreditCard size={18} aria-hidden="true" />}
-              {submissionState === "vnpay" ? "Đang chuyển hướng VNPay..." : "Thanh toán Online qua VNPay"}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleSubmitOrder}
+            disabled={!tableId || cartItems.length === 0 || submissionState !== "idle"}
+            className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#b42318] px-4 text-sm font-bold text-white shadow-lg shadow-red-200 transition active:scale-[0.98] hover:bg-[#8f1d15] disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-400 disabled:shadow-none cursor-pointer"
+          >
+            {submissionState === "submitting" ? <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> : <ShoppingBag size={18} aria-hidden="true" />}
+            {submissionState === "submitting" ? "Đang gửi đơn..." : tableLabel ? "Xác nhận gọi món" : "Quét mã QR để xác nhận đơn"}
+          </button>
           {errorMessage && (
             <p role="alert" className="text-sm font-medium text-red-600">
               {errorMessage}

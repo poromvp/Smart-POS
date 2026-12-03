@@ -15,4 +15,6 @@ public class ProductVariantResponse {
     private BigDecimal priceAdjustment;
     private BigDecimal finalPrice; // Giá bán thực tế = basePrice + priceAdjustment
     private String sku;
+    @Builder.Default
+    private Boolean inStock = true;
 }

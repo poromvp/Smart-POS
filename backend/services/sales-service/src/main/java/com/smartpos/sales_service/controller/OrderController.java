@@ -109,8 +109,11 @@ public class OrderController {
     @Operation(summary = "Thêm món vào đơn hàng đang phục vụ")
     public ResponseEntity<ApiResponse<OrderResponse>> addItemsToOrder(
             @PathVariable Long id,
+            @RequestParam(required = false) String promotionCode,
             @Valid @RequestBody List<CreateOrderItemRequest> newItems) {
-        OrderResponse response = orderService.addItemsToOrder(id, newItems);
+        OrderResponse response = (promotionCode != null && !promotionCode.isBlank())
+                ? orderService.addItemsToOrder(id, newItems, promotionCode)
+                : orderService.addItemsToOrder(id, newItems);
         return ResponseEntity.ok(ApiResponse.success(response, "Thêm món vào đơn hàng thành công"));
     }
 

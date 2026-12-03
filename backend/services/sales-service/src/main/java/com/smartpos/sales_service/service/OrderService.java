@@ -47,6 +47,8 @@ public interface OrderService {
 
     OrderResponse addItemsToOrder(Long id, List<CreateOrderItemRequest> newItems);
 
+    OrderResponse addItemsToOrder(Long id, List<CreateOrderItemRequest> newItems, String promotionCode);
+
     OrderResponse syncOrderItems(Long id, List<CreateOrderItemRequest> items);
 
     OrderResponse refundOrder(Long id, RefundOrderRequest request);

@@ -845,9 +845,13 @@ export async function verifyVnPayReturn(
 
 export async function addItemsToOrder(
   id: number,
-  items: CreateOrderItemRequest[]
+  items: CreateOrderItemRequest[],
+  promotionCode?: string
 ): Promise<OrderResponse> {
-  const res = await customFetch(`${SALES_API_BASE_URL}/orders/${id}/items`, {
+  const query = promotionCode
+    ? `?promotionCode=${encodeURIComponent(promotionCode)}`
+    : "";
+  const res = await customFetch(`${SALES_API_BASE_URL}/orders/${id}/items${query}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(items),

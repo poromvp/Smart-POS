@@ -59,9 +59,10 @@ function ModifierModalDialog({
 }) {
   // State biến thể (Size)
   const [selectedVariant, setSelectedVariant] =
-    useState<ProductVariantResponse | null>(() =>
-      item.variants && item.variants.length > 0 ? item.variants[0] : null
-    );
+    useState<ProductVariantResponse | null>(() => {
+      if (!item.variants || item.variants.length === 0) return null;
+      return item.variants.find((v) => v.inStock !== false) ?? item.variants[0];
+    });
 
   // State các tùy chọn (Modifier Options): Map<groupId, optionId[]>
   const [selectedOptions, setSelectedOptions] = useState<
@@ -234,13 +235,17 @@ function ModifierModalDialog({
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 {item.variants.map((v) => {
                   const isSelected = selectedVariant?.id === v.id;
+                  const isVariantOut = v.inStock === false;
                   return (
                     <button
                       key={v.id}
                       type="button"
-                      onClick={() => setSelectedVariant(v)}
+                      disabled={isVariantOut}
+                      onClick={() => !isVariantOut && setSelectedVariant(v)}
                       className={`flex flex-col items-start justify-between rounded-xl border p-3 text-left transition ${
-                        isSelected
+                        isVariantOut
+                          ? "border-stone-200 bg-stone-50 opacity-60 cursor-not-allowed"
+                          : isSelected
                           ? "border-[#b42318] bg-red-50/70 ring-1 ring-[#b42318]"
                           : "border-orange-100 bg-white hover:border-orange-200"
                       }`}
@@ -249,14 +254,14 @@ function ModifierModalDialog({
                         <span className="text-sm font-bold text-stone-800">
                           {v.sizeName}
                         </span>
-                        {isSelected && (
+                        {isSelected && !isVariantOut && (
                           <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#b42318] text-white">
                             <Check size={11} strokeWidth={3} />
                           </span>
                         )}
                       </div>
                       <span className="mt-2 text-xs font-semibold text-[#b42318]">
-                        {v.finalPrice.toLocaleString("vi-VN")}₫
+                        {isVariantOut ? "Hết hàng" : `${v.finalPrice.toLocaleString("vi-VN")}₫`}
                       </span>
                     </button>
                   );

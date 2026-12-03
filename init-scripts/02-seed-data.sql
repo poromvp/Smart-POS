@@ -96,7 +96,7 @@ SELECT setval('modifier_options_id_seq', (SELECT COALESCE(MAX(id), 1) FROM modif
 -- 5. MÓN ĂN (PRODUCTS)
 INSERT INTO products (id, category_id, name, code, base_price, image_url, description, is_active, created_at) VALUES
 (1, 1, 'Mì Cay Bò Mỹ', 'MC-BO', 75000, '/menu/beef-noodles.jpg', 'Mì sợi dai Hàn Quốc, thịt bò Mỹ cao cấp kết hợp nước dùng chua cay đậm đà chuẩn vị.', true, NOW()),
-(2, 1, 'Mì Cay Hải Sản', 'MC-HS', 85000, '/menu/beef-noodles.jpg', 'Tôm sú tươi giòn ngọt, mực tươi kèm nấm kim châm và rau củ tươi ngon.', true, NOW()),
+(2, 1, 'Mì Cay Hải Sản', 'MC-HS', 85000, '/menu/seafood-noodles.jpg', 'Tôm sú tươi giòn ngọt, mực tươi kèm nấm kim châm và rau củ tươi ngon.', true, NOW()),
 (3, 2, 'Gà Sốt Cay Hàn Quốc', 'AK-GA-CAY', 89000, '/menu/spicy-chicken.jpg', 'Gà giòn rụm áo sốt cay ngọt Hàn Quốc thơm nức mè rang.', true, NOW()),
 (4, 3, 'Trà Đào Cam Sả', 'NU-TRA-DAO', 45000, '/menu/peach-tea.jpg', 'Trà thanh mát kết hợp lát đào giòn ngọt và hương sả thơm lừng giải nhiệt.', true, NOW()),
 (5, 3, 'Matcha Latte', 'NU-MATCHA', 55000, '/menu/matcha-latte.jpg', 'Bột trà xanh Nhật Bản nguyên chất hòa quyện cùng sữa tươi béo ngậy.', true, NOW()),

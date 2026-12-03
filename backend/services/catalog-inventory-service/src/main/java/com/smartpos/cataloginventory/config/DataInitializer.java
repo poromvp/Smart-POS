@@ -104,7 +104,7 @@ public class DataInitializer implements CommandLineRunner {
                         new VariantDef("Cấp 7 (Siêu cay)", "5000", "MC-BO-C7")
                 ));
 
-        createProductIfNotExists("MC-HS", "Mì Cay Hải Sản", catMiCay, "85000", "/menu/beef-noodles.jpg",
+        createProductIfNotExists("MC-HS", "Mì Cay Hải Sản", catMiCay, "85000", "/menu/seafood-noodles.jpg",
                 "Tôm sú tươi giòn ngọt, mực tươi kèm nấm kim châm và rau củ tươi ngon.",
                 Set.of(modToppingMi),
                 List.of(
@@ -143,7 +143,7 @@ public class DataInitializer implements CommandLineRunner {
                 List.of());
 
         // === CÁC MÓN MỞ RỘNG (ID 7 trở đi) ===
-        createProductIfNotExists("MC-GA", "Mì Cay Gà Giòn", catMiCay, "79000", "/menu/beef-noodles.jpg",
+        createProductIfNotExists("MC-GA", "Mì Cay Gà Giòn", catMiCay, "79000", "/menu/crispy-chicken-noodles.jpg",
                 "Thịt gà phi lê chiên giòn rụm dùng kèm nước mì cay chua thanh hấp dẫn.",
                 Set.of(modToppingMi),
                 List.of(
@@ -152,7 +152,7 @@ public class DataInitializer implements CommandLineRunner {
                         new VariantDef("Cấp 7 (Siêu cay)", "5000", "MC-GA-C7")
                 ));
 
-        createProductIfNotExists("MC-TC", "Mì Cay Thập Cẩm Đặc Biệt", catMiCay, "95000", "/menu/beef-noodles.jpg",
+        createProductIfNotExists("MC-TC", "Mì Cay Thập Cẩm Đặc Biệt", catMiCay, "95000", "/menu/special-mixed-noodles.jpg",
                 "Đầy ắp thịt bò Mỹ, tôm sú, mực ống, xúc xích Đức và nấm kim châm tươi.",
                 Set.of(modToppingMi),
                 List.of(
@@ -161,12 +161,12 @@ public class DataInitializer implements CommandLineRunner {
                         new VariantDef("Cấp 7 (Siêu cay)", "5000", "MC-TC-C7")
                 ));
 
-        createProductIfNotExists("MC-TD", "Mì Tương Đen Jajangmyeon", catMiCay, "72000", "/menu/beef-noodles.jpg",
+        createProductIfNotExists("MC-TD", "Mì Tương Đen Jajangmyeon", catMiCay, "72000", "/menu/jajangmyeon.jpg",
                 "Sợi mì tươi quyện sốt tương đen truyền thống Hàn Quốc béo thơm đậm vị.",
                 Set.of(modToppingMi),
                 List.of());
 
-        createProductIfNotExists("AK-TOKBOKKI", "Tokbokki Lắc Phô Mai", catAnKem, "55000", "/menu/spicy-chicken.jpg",
+        createProductIfNotExists("AK-TOKBOKKI", "Tokbokki Lắc Phô Mai", catAnKem, "55000", "/menu/cheese-tokbokki.jpg",
                 "Bánh gạo Hàn Quốc mềm dẻo chiên giòn lắc cùng bột phô mai béo ngậy.",
                 Set.of(modSotKem),
                 List.of(
@@ -174,22 +174,22 @@ public class DataInitializer implements CommandLineRunner {
                         new VariantDef("Phần Lớn", "20000", "AK-TOK-LRG")
                 ));
 
-        createProductIfNotExists("AK-KHOAI", "Khoai Tây Chiên Phô Mai", catAnKem, "39000", "/menu/spicy-chicken.jpg",
+        createProductIfNotExists("AK-KHOAI", "Khoai Tây Chiên Phô Mai", catAnKem, "39000", "/menu/cheese-fries.jpg",
                 "Khoai tây cọng giòn tan phủ bột phô mai mặn ngọt thơm lừng.",
                 Set.of(modSotKem),
                 List.of());
 
-        createProductIfNotExists("AK-KIMBAP", "Kimbap Truyền Thống", catAnKem, "49000", "/menu/spicy-chicken.jpg",
+        createProductIfNotExists("AK-KIMBAP", "Kimbap Truyền Thống", catAnKem, "49000", "/menu/kimbap.jpg",
                 "Cơm cuộn rong biển nhân trứng chiên, xúc xích, cà rốt và dưa leo giòn ngon.",
                 Set.of(modSotKem),
                 List.of());
 
-        createProductIfNotExists("CL-BIBIMBAP", "Cơm Trộn Bibimbap Bò", catComLau, "85000", "/menu/beef-noodles.jpg",
+        createProductIfNotExists("CL-BIBIMBAP", "Cơm Trộn Bibimbap Bò", catComLau, "85000", "/menu/bibimbap.jpg",
                 "Cơm dẻo Nhật Bản trộn thịt bò xào, kim chi, nấm và trứng ốp la lòng đào.",
                 Set.of(modSotKem),
                 List.of());
 
-        createProductIfNotExists("CL-LAU-KC", "Lẩu Kim Chi Mini 1 Người", catComLau, "119000", "/menu/beef-noodles.jpg",
+        createProductIfNotExists("CL-LAU-KC", "Lẩu Kim Chi Mini 1 Người", catComLau, "119000", "/menu/kimchi-hotpot.jpg",
                 "Nồi lẩu kim chi chua cay nóng hổi đầy đủ thịt bò, nấm kim châm và mì sợi.",
                 Set.of(modDoCayLau, modToppingMi),
                 List.of(
@@ -197,7 +197,7 @@ public class DataInitializer implements CommandLineRunner {
                         new VariantDef("Size Đặc Biệt (Thêm Bò)", "30000", "CL-LAU-SP")
                 ));
 
-        createProductIfNotExists("NU-TS-DD", "Trà Sữa Trân Châu Đường Đen", catNuoc, "49000", "/menu/matcha-latte.jpg",
+        createProductIfNotExists("NU-TS-DD", "Trà Sữa Trân Châu Đường Đen", catNuoc, "49000", "/menu/brown-sugar-milk-tea.jpg",
                 "Trà đen đậm vị hòa quyện sữa tươi thanh trùng cùng trân châu đen dẻo mềm.",
                 Set.of(modDuong, modDa, modToppingNuoc),
                 List.of(
@@ -205,12 +205,12 @@ public class DataInitializer implements CommandLineRunner {
                         new VariantDef("Size L", "10000", "NU-TSDD-L")
                 ));
 
-        createProductIfNotExists("TM-PANNA", "Panna Cotta Dâu Tây", catTrangMieng, "35000", "/menu/peach-tea.jpg",
+        createProductIfNotExists("TM-PANNA", "Panna Cotta Dâu Tây", catTrangMieng, "35000", "/menu/strawberry-panna-cotta.jpg",
                 "Panna Cotta mềm mịn béo nhẹ hòa quyện cùng sốt dâu tây chua ngọt thanh mát.",
                 Set.of(),
                 List.of());
 
-        createProductIfNotExists("CB-BO-DAO", "Combo Mì Cay Bò + Trà Đào", catCombo, "109000", "/menu/beef-noodles.jpg",
+        createProductIfNotExists("CB-BO-DAO", "Combo Mì Cay Bò + Trà Đào", catCombo, "109000", "/menu/combo-beef-peach-tea.jpg",
                 "Tiết kiệm hơn với 1 phần Mì Cay Bò Mỹ Cấp 3 kèm 1 ly Trà Đào Cam Sả thanh mát.",
                 Set.of(modToppingMi, modDuong, modDa),
                 List.of());
@@ -463,7 +463,15 @@ public class DataInitializer implements CommandLineRunner {
     private void createProductIfNotExists(String code, String name, Category category, String basePrice,
                                           String imageUrl, String description,
                                           Set<ModifierGroup> modifierGroups, List<VariantDef> variants) {
-        if (productRepository.existsByCodeIgnoreCase(code)) {
+        Optional<Product> existingOpt = productRepository.findByCodeIgnoreCase(code);
+        if (existingOpt.isPresent()) {
+            Product existing = existingOpt.get();
+            if (existing.getImageUrl() == null || existing.getImageUrl().startsWith("/menu/")) {
+                if (!Objects.equals(existing.getImageUrl(), imageUrl)) {
+                    existing.setImageUrl(imageUrl);
+                    productRepository.save(existing);
+                }
+            }
             return;
         }
         Product product = Product.builder()

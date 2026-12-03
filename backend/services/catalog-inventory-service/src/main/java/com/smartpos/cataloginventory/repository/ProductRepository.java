@@ -18,6 +18,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     boolean existsByCodeIgnoreCase(String code);
 
+    Optional<Product> findByCodeIgnoreCase(String code);
+
     boolean existsByCodeIgnoreCaseAndIdNot(String code, Long id);
 
     boolean existsByNameIgnoreCase(String name);

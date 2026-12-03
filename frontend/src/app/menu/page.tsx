@@ -309,7 +309,11 @@ function MenuPageContent() {
               <MenuItem
                 key={product.id}
                 item={product}
-                onClick={canOrder ? () => setSelectedItem(product) : undefined}
+                onClick={
+                  canOrder && product.inStock !== false
+                    ? () => setSelectedItem(product)
+                    : undefined
+                }
               />
             ))}
           </div>

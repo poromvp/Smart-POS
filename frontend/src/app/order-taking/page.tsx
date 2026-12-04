@@ -1,14 +1,20 @@
 "use client";
 
+import { useState } from "react";
 import TopHeader from "@/components/layout/TopHeader";
 import WorkspaceSidebar, { type WorkspaceNavItem } from "@/components/layout/WorkspaceSidebar";
 import Link from "next/link";
 import { UtensilsCrossed, ClipboardList } from "lucide-react";
 import { ORDER_TAKING_SIDEBAR_TABS } from "@/lib/workspace-nav";
-
-const TOTAL_TABLES = 20;
+import { ALL_TABLE_NUMBERS, TABLE_AREAS, type TableArea } from "@/lib/table-areas";
 
 export default function OrderTakingPage() {
+  const [selectedArea, setSelectedArea] = useState<"all" | TableArea>("all");
+
+  const visibleTables =
+    selectedArea === "all"
+      ? ALL_TABLE_NUMBERS
+      : TABLE_AREAS.find((a) => a.name === selectedArea)?.tableNumbers ?? ALL_TABLE_NUMBERS;
   const orderTakingSidebarItems: WorkspaceNavItem[] = ORDER_TAKING_SIDEBAR_TABS.map((tab) => ({
     id: tab.id,
     label: tab.label,
@@ -46,22 +52,48 @@ export default function OrderTakingPage() {
             </p>
 
             <div className="mt-6">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
-                Chọn nhanh bàn gọi món
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Chọn nhanh bàn gọi món
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedArea("all")}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                      selectedArea === "all"
+                        ? "bg-orange-600 text-white"
+                        : "bg-amber-50 text-amber-800 hover:bg-amber-100"
+                    }`}
+                  >
+                    Tất cả
+                  </button>
+                  {TABLE_AREAS.map((area) => (
+                    <button
+                      key={area.name}
+                      type="button"
+                      onClick={() => setSelectedArea(area.name)}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                        selectedArea === area.name
+                          ? "bg-orange-600 text-white"
+                          : "bg-amber-50 text-amber-800 hover:bg-amber-100"
+                      }`}
+                    >
+                      {area.name}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="grid grid-cols-4 sm:grid-cols-5 gap-2.5">
-                {Array.from({ length: TOTAL_TABLES }, (_, index) => {
-                  const tableNum = index + 1;
-                  return (
-                    <Link
-                      key={tableNum}
-                      href={`/menu?table=${tableNum}`}
-                      className="flex items-center justify-center rounded-xl border border-amber-200 bg-amber-50/50 py-2.5 text-sm font-bold text-slate-800 hover:border-orange-500 hover:bg-orange-600 hover:text-white transition-colors"
-                    >
-                      Bàn {tableNum}
-                    </Link>
-                  );
-                })}
+                {visibleTables.map((tableNum) => (
+                  <Link
+                    key={tableNum}
+                    href={`/menu?table=${tableNum}`}
+                    className="flex items-center justify-center rounded-xl border border-amber-200 bg-amber-50/50 py-2.5 text-sm font-bold text-slate-800 hover:border-orange-500 hover:bg-orange-600 hover:text-white transition-colors"
+                  >
+                    Bàn {tableNum}
+                  </Link>
+                ))}
               </div>
             </div>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Minus,
   Plus,
@@ -57,6 +57,8 @@ export interface InvoicePanelProps {
   menuItems: MenuItem[];
   orderStatus?: OrderStatus;
   orderCode?: string;
+  initialPromotionCode?: string | null;
+  initialDiscountAmount?: number | null;
   onAddItem: (menuItem: MenuItem, spicyLevel?: string) => void;
   onSelectItem?: (menuItem: MenuItem) => void;
   onChangeQuantity: (orderItemId: string, quantity: number) => void;
@@ -83,6 +85,8 @@ export default function InvoicePanel({
   menuItems,
   orderStatus,
   orderCode,
+  initialPromotionCode,
+  initialDiscountAmount,
   onAddItem,
   onSelectItem,
   onChangeQuantity,
@@ -110,14 +114,50 @@ export default function InvoicePanel({
   const [usePoints, setUsePoints] = useState(false);
   const [pointsToRedeem, setPointsToRedeem] = useState<number>(0);
 
-  // Khuyến mãi / Voucher
-  const [promoCodeInput, setPromoCodeInput] = useState("");
-  const [promoResponse, setPromoResponse] = useState<ApplyPromotionResponse | null>(null);
-  const [promoMsg, setPromoMsg] = useState<{ text: string; error: boolean } | null>(null);
-  const [isApplyingPromo, setIsApplyingPromo] = useState(false);
-
   const subtotal = orderItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const count = orderItems.reduce((sum, item) => sum + item.quantity, 0);
+
+  const buildSyncedPromoResponse = (
+    code: string,
+    discount: number
+  ): ApplyPromotionResponse => ({
+    valid: true,
+    code,
+    name: code,
+    discountPercent: 0,
+    discountAmount: discount,
+    finalAmount: Math.max(0, subtotal - discount),
+    message: `Khách đã áp dụng mã ${code}`,
+  });
+
+  // Khuyến mãi / Voucher (đồng bộ từ đơn khách hàng đã áp dụng trước đó nếu có)
+  const [promoCodeInput, setPromoCodeInput] = useState(initialPromotionCode ?? "");
+  const [promoResponse, setPromoResponse] = useState<ApplyPromotionResponse | null>(() =>
+    initialPromotionCode
+      ? buildSyncedPromoResponse(initialPromotionCode, initialDiscountAmount ?? 0)
+      : null
+  );
+  const [promoMsg, setPromoMsg] = useState<{ text: string; error: boolean } | null>(null);
+  const [isApplyingPromo, setIsApplyingPromo] = useState(false);
+  const [promoManuallyCleared, setPromoManuallyCleared] = useState(false);
+
+  useEffect(() => {
+    if (!initialPromotionCode || promoManuallyCleared) return;
+    setPromoCodeInput((prev) => prev || initialPromotionCode);
+    setPromoResponse((prev) => {
+      if (prev && prev.code !== initialPromotionCode) {
+        return prev;
+      }
+      if (
+        prev &&
+        prev.code === initialPromotionCode &&
+        prev.discountAmount === (initialDiscountAmount ?? 0)
+      ) {
+        return prev;
+      }
+      return buildSyncedPromoResponse(initialPromotionCode, initialDiscountAmount ?? 0);
+    });
+  }, [initialPromotionCode, initialDiscountAmount, promoManuallyCleared]);
 
   // Tính số tiền giảm giá Voucher
   const voucherDiscount = promoResponse?.valid && promoResponse.discountAmount
@@ -200,6 +240,7 @@ export default function InvoicePanel({
         subtotal,
       });
       if (res.valid) {
+        setPromoManuallyCleared(false);
         setPromoResponse(res);
         setPromoMsg({ text: res.message || "Áp dụng voucher thành công!", error: false });
       } else {
@@ -215,6 +256,7 @@ export default function InvoicePanel({
   };
 
   const handleRemovePromo = () => {
+    setPromoManuallyCleared(true);
     setPromoResponse(null);
     setPromoMsg(null);
     setPromoCodeInput("");

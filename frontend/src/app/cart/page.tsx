@@ -13,6 +13,7 @@ import {
   Tag,
   Check,
   X,
+  Trash2,
 } from "lucide-react";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -42,7 +43,7 @@ function GuestCartContent() {
   const tableId = getGuestTableId(searchParams.get("table"));
   const tableLabel = getGuestTableLabel(tableId);
   const tableQuery = getGuestTableQuery(tableId);
-  const { cartItems, totalPrice, updateNote, updateQuantity: changeQuantity, clearCart } = useGuestCart(tableId ?? "unassigned");
+  const { cartItems, totalPrice, updateNote, updateQuantity: changeQuantity, removeItem, clearCart } = useGuestCart(tableId ?? "unassigned");
   const [submissionState, setSubmissionState] = useState<"idle" | "submitting" | "success">("idle");
   const [createdOrder, setCreatedOrder] = useState<OrderResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -248,23 +249,33 @@ function GuestCartContent() {
                     )}
                   </div>
 
-                  <div className="flex items-center rounded-full border border-slate-200 bg-white shadow-sm">
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center rounded-full border border-slate-200 bg-white shadow-sm">
+                      <button
+                        type="button"
+                        onClick={() => changeQuantity(item.id, -1)}
+                        className="flex h-9 w-9 items-center justify-center rounded-l-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                        aria-label={`Giảm số lượng ${item.name}`}
+                      >
+                        <Minus size={16} aria-hidden="true" />
+                      </button>
+                      <span className="w-10 text-center text-sm font-bold text-slate-900">{item.quantity}</span>
+                      <button
+                        type="button"
+                        onClick={() => changeQuantity(item.id, 1)}
+                        className="flex h-9 w-9 items-center justify-center rounded-r-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                        aria-label={`Tăng số lượng ${item.name}`}
+                      >
+                        <Plus size={16} aria-hidden="true" />
+                      </button>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => changeQuantity(item.id, -1)}
-                      className="flex h-9 w-9 items-center justify-center rounded-l-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
-                      aria-label={`Giảm số lượng ${item.name}`}
+                      onClick={() => removeItem(item.id)}
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-400 shadow-sm transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                      aria-label={`Xóa ${item.name}`}
                     >
-                      <Minus size={16} aria-hidden="true" />
-                    </button>
-                    <span className="w-10 text-center text-sm font-bold text-slate-900">{item.quantity}</span>
-                    <button
-                      type="button"
-                      onClick={() => changeQuantity(item.id, 1)}
-                      className="flex h-9 w-9 items-center justify-center rounded-r-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
-                      aria-label={`Tăng số lượng ${item.name}`}
-                    >
-                      <Plus size={16} aria-hidden="true" />
+                      <Trash2 size={15} aria-hidden="true" />
                     </button>
                   </div>
                 </div>

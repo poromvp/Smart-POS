@@ -60,7 +60,7 @@ function MenuPageContent() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedItem, setSelectedItem] = useState<ProductDetailResponse | null>(null);
 
-  const { cartItems, addItem } = useGuestCart(tableId ?? "unassigned");
+  const { cartItems, addItem, updateQuantity, removeItem } = useGuestCart(tableId ?? "unassigned");
 
   const loadMenu = useCallback(async () => {
     setLoading(true);
@@ -335,6 +335,8 @@ function MenuPageContent() {
       {canOrder && (
         <FloatingCart
           items={cartItems}
+          onUpdateQuantity={updateQuantity}
+          onRemoveItem={removeItem}
           onViewCart={() => router.push(`/cart${tableQuery}`)}
         />
       )}

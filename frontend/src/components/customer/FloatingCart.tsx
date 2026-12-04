@@ -1,15 +1,20 @@
 "use client";
 
 import { useState } from "react";
+import { Minus, Plus, Trash2 } from "lucide-react";
 import type { CartItem } from "./guestCartStore";
 
 interface FloatingCartProps {
   items: CartItem[];
+  onUpdateQuantity?: (itemId: string, delta: number) => void;
+  onRemoveItem?: (itemId: string) => void;
   onViewCart: () => void;
 }
 
 export default function FloatingCart({
   items,
+  onUpdateQuantity,
+  onRemoveItem,
   onViewCart,
 }: FloatingCartProps) {
   const [open, setOpen] = useState(false);
@@ -104,10 +109,46 @@ export default function FloatingCart({
                         )}
                       </div>
 
-                      <div className="shrink-0 text-right">
-                        <p className="font-bold text-[var(--brand)]">
-                          {itemPrice.toLocaleString("vi-VN")}₫
-                        </p>
+                      <div className="shrink-0 flex flex-col items-end gap-2">
+                        <div className="flex items-center gap-2">
+                          <p className="font-bold text-[var(--brand)]">
+                            {itemPrice.toLocaleString("vi-VN")}₫
+                          </p>
+                          {onRemoveItem && (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveItem(item.id)}
+                              aria-label={`Xóa ${item.name}`}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg text-stone-400 hover:bg-red-50 hover:text-red-600 transition cursor-pointer"
+                            >
+                              <Trash2 size={14} aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+
+                        {onUpdateQuantity && (
+                          <div className="flex items-center rounded-full border border-orange-200 bg-white">
+                            <button
+                              type="button"
+                              onClick={() => onUpdateQuantity(item.id, -1)}
+                              aria-label={`Giảm số lượng ${item.name}`}
+                              className="flex h-7 w-7 items-center justify-center rounded-l-full text-stone-600 hover:bg-orange-50 cursor-pointer"
+                            >
+                              <Minus size={13} aria-hidden="true" />
+                            </button>
+                            <span className="min-w-7 text-center text-xs font-bold text-stone-800">
+                              {item.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onUpdateQuantity(item.id, 1)}
+                              aria-label={`Tăng số lượng ${item.name}`}
+                              className="flex h-7 w-7 items-center justify-center rounded-r-full text-stone-600 hover:bg-orange-50 cursor-pointer"
+                            >
+                              <Plus size={13} aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>

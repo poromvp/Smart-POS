@@ -913,10 +913,16 @@ export default function PosPage() {
                 <TableMap
                   tables={tables}
                   totals={Object.fromEntries(
-                    Object.entries(ordersByTable).map(([id, items]) => [
-                      id,
-                      items.reduce((sum, item) => sum + item.price * item.quantity, 0),
-                    ])
+                    Object.entries(ordersByTable).map(([id, items]) => {
+                      const rawSubtotal = items.reduce(
+                        (sum, item) => sum + item.price * item.quantity,
+                        0
+                      );
+                      const backendOrder = backendOrdersByTable[id];
+                      const discount = backendOrder?.discountAmount ?? 0;
+                      const pointsDiscount = backendOrder?.pointsDiscountAmount ?? 0;
+                      return [id, Math.max(0, rawSubtotal - discount - pointsDiscount)];
+                    })
                   )}
                   kitchenStatuses={kitchenStatusesByTable}
                   selectedTableId={selectedTableId}

@@ -119,6 +119,10 @@ export function useGuestCart(tableId: string) {
     );
   }, []);
 
+  const removeItem = useCallback((itemId: string) => {
+    setCartItems((currentItems) => currentItems.filter((item) => item.id !== itemId));
+  }, []);
+
   const clearCart = useCallback(() => {
     setCartItems([]);
   }, []);
@@ -146,5 +150,6 @@ export function useGuestCart(tableId: string) {
     totalQuantity,
     updateNote,
     updateQuantity,
+    removeItem,
   };
 }

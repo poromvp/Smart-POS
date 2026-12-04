@@ -193,9 +193,13 @@ public class ProductServiceImpl implements ProductService {
                                 }
                             }
                             resp.setInStock(anyVariantInStock);
-                            resp.setMaxServings(anyVariantInStock
-                                    ? (anyUnlimitedVariant ? null : maxVariantServings)
-                                    : 0);
+                            Integer resolvedMaxServings = null;
+                            if (!anyVariantInStock) {
+                                resolvedMaxServings = 0;
+                            } else if (!anyUnlimitedVariant) {
+                                resolvedMaxServings = maxVariantServings;
+                            }
+                            resp.setMaxServings(resolvedMaxServings);
                         } else {
                             resp.setMaxServings(baseMaxServings);
                             resp.setInStock(baseMaxServings == null || baseMaxServings > 0);

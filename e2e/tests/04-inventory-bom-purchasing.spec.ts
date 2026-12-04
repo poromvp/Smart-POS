@@ -30,7 +30,7 @@ test.describe("Suite 4: Inventory, 3-Layer BOM & Purchasing", () => {
     );
     await clearActiveOrdersForTables(request, adminToken, [19]);
 
-    // Create 2 test ingredients: one sufficient (stock=10), one insufficient (stock=1, recipe needs 2)
+    // Create 2 test ingredients: one sufficient (stock=10), one initially sufficient for reserve (stock=2, recipe needs 2)
     const okIng = await postJsonEnvelope<{ id: number; code: string; currentStock: number }>(
       request,
       "/api/catalog/ingredients",
@@ -53,7 +53,7 @@ test.describe("Suite 4: Inventory, 3-Layer BOM & Purchasing", () => {
         name: `E2E Short ${suffix}`,
         code: `E2E-SHORT-${suffix}`,
         unit: "kg",
-        currentStock: 1,
+        currentStock: 2,
         minThreshold: 0.5,
         costPerUnit: 20000,
         isActive: true,
@@ -112,6 +112,19 @@ test.describe("Suite 4: Inventory, 3-Layer BOM & Purchasing", () => {
     const orders = await fetchOrdersViaApi(request, adminToken, "?tableNumber=19");
     const active = orders.find((o) => o.status !== "COMPLETED" && o.status !== "CANCELLED")!;
     expect(active).toBeDefined();
+
+    // Simulate spoilage reducing physical stock from 2 -> 1 after order reservation
+    await postJsonEnvelope(
+      request,
+      "/api/catalog/inventory/adjust",
+      {
+        ingredientId: shortIng.id,
+        type: "SPOILAGE",
+        quantity: 1,
+        reason: "E2E spoilage before checkout",
+      },
+      adminToken
+    );
 
     await pos.lookupCustomer("0988777666");
     await pos.toggleUsePoints();

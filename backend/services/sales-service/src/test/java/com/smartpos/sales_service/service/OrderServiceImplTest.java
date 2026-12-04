@@ -7,12 +7,17 @@ import com.smartpos.sales_service.dto.request.CheckoutOrderRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderItemRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderRequest;
 import com.smartpos.sales_service.dto.request.InstantCheckoutRequest;
+import com.smartpos.sales_service.dto.request.MergeTableRequest;
 import com.smartpos.sales_service.dto.request.RefundOrderRequest;
+import com.smartpos.sales_service.dto.request.SplitOrderItemRequest;
+import com.smartpos.sales_service.dto.request.SplitOrderRequest;
+import com.smartpos.sales_service.dto.request.TransferTableRequest;
 import com.smartpos.sales_service.dto.request.UpdatePaymentRequest;
 import com.smartpos.sales_service.dto.response.ApiResponse;
 import com.smartpos.sales_service.dto.response.OrderResponse;
 import com.smartpos.sales_service.dto.response.PageResponse;
 import com.smartpos.sales_service.dto.response.SalesStatisticsResponse;
+import com.smartpos.sales_service.dto.response.SplitOrderResponse;
 import com.smartpos.sales_service.entity.*;
 import com.smartpos.sales_service.exception.BusinessException;
 import com.smartpos.sales_service.exception.ResourceNotFoundException;
@@ -41,6 +46,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -87,6 +93,7 @@ class OrderServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        ReflectionTestUtils.setField(orderService, "messagingTemplate", messagingTemplate);
         OrderItem item = OrderItem.builder()
                 .id(1L)
                 .productId(101L)
@@ -759,5 +766,217 @@ class OrderServiceImplTest {
         verify(paymentRepository).save(paymentCaptor.capture());
         assertThat(paymentCaptor.getValue().getStatus()).isEqualTo(PaymentStatus.REFUNDED);
         assertThat(paymentCaptor.getValue().getAmount()).isEqualByComparingTo("-200000");
+    }
+
+    @Test
+    @DisplayName("transferTable chuyển đơn hàng đang hoạt động sang bàn trống và phát sự kiện WebSocket")
+    void testTransferTable_Success() {
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(sampleOrder));
+        when(orderRepository.findByTableNumberAndStatusNotIn(eq("08"), anyList())).thenReturn(Collections.emptyList());
+        when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
+
+        OrderResponse res = orderService.transferTable(1L, new TransferTableRequest("08"));
+
+        assertThat(res.getTableNumber()).isEqualTo("08");
+        verify(messagingTemplate).convertAndSend(eq("/topic/orders"), any(OrderResponse.class));
+        verify(messagingTemplate).convertAndSend(eq("/topic/kds"), any(OrderResponse.class));
+    }
+
+    @Test
+    @DisplayName("transferTable từ chối nếu bàn đích đang có đơn hàng hoạt động")
+    void testTransferTable_TargetOccupied_ThrowsBusinessException() {
+        Order occupiedOrder = Order.builder().id(2L).tableNumber("08").status(OrderStatus.PENDING).build();
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(sampleOrder));
+        when(orderRepository.findByTableNumberAndStatusNotIn(eq("08"), anyList())).thenReturn(List.of(occupiedOrder));
+
+        assertThatThrownBy(() -> orderService.transferTable(1L, new TransferTableRequest("08")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("08");
+    }
+
+    @Test
+    @DisplayName("mergeOrders gộp món vào đơn đích, giữ kdsStatus, tính lại tổng và hủy đơn nguồn về 0đ")
+    void testMergeOrders_Success() {
+        OrderItem sourceItem = OrderItem.builder()
+                .id(10L)
+                .productId(101L)
+                .name("Trà Đào")
+                .quantity(2)
+                .unitPrice(new BigDecimal("35000"))
+                .modifierTotal(BigDecimal.ZERO)
+                .totalPrice(new BigDecimal("70000"))
+                .kdsStatus(ItemKdsStatus.COOKING)
+                .build();
+        Order source = Order.builder()
+                .id(1L)
+                .orderCode("ORD-SRC")
+                .tableNumber("02")
+                .status(OrderStatus.PREPARING)
+                .subtotal(new BigDecimal("70000"))
+                .totalAmount(new BigDecimal("70000"))
+                .items(new ArrayList<>(List.of(sourceItem)))
+                .build();
+        sourceItem.setOrder(source);
+
+        OrderItem targetItem = OrderItem.builder()
+                .id(20L)
+                .productId(102L)
+                .name("Cà Phê Sữa")
+                .quantity(1)
+                .unitPrice(new BigDecimal("30000"))
+                .modifierTotal(BigDecimal.ZERO)
+                .totalPrice(new BigDecimal("30000"))
+                .kdsStatus(ItemKdsStatus.READY)
+                .build();
+        Promotion promo = Promotion.builder()
+                .id(5L)
+                .code("GIAM10")
+                .discountPercent(new BigDecimal("10"))
+                .build();
+        Order target = Order.builder()
+                .id(2L)
+                .orderCode("ORD-TGT")
+                .tableNumber("05")
+                .status(OrderStatus.READY)
+                .promotion(promo)
+                .subtotal(new BigDecimal("30000"))
+                .discountAmount(new BigDecimal("3000"))
+                .pointsDiscountAmount(new BigDecimal("5000"))
+                .totalAmount(new BigDecimal("22000"))
+                .items(new ArrayList<>(List.of(targetItem)))
+                .build();
+        targetItem.setOrder(target);
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(source));
+        when(orderRepository.findById(2L)).thenReturn(Optional.of(target));
+        when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
+
+        OrderResponse res = orderService.mergeOrders(1L, new MergeTableRequest(2L));
+
+        assertThat(res.getId()).isEqualTo(2L);
+        assertThat(res.getItems()).hasSize(2);
+        assertThat(res.getSubtotal()).isEqualByComparingTo("100000");
+        assertThat(res.getDiscountAmount()).isEqualByComparingTo("10000");
+        assertThat(res.getPointsDiscountAmount()).isEqualByComparingTo("5000");
+        assertThat(res.getTotalAmount()).isEqualByComparingTo("85000");
+        assertThat(res.getStatus()).isEqualTo(OrderStatus.PREPARING);
+        assertThat(sourceItem.getOrder()).isEqualTo(target);
+        assertThat(sourceItem.getKdsStatus()).isEqualTo(ItemKdsStatus.COOKING);
+
+        assertThat(source.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(source.getCancelReason()).isEqualTo("Gộp sang bàn 05");
+        assertThat(source.getSubtotal()).isEqualByComparingTo("0");
+        assertThat(source.getDiscountAmount()).isEqualByComparingTo("0");
+        assertThat(source.getPointsDiscountAmount()).isEqualByComparingTo("0");
+        assertThat(source.getTotalAmount()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("splitOrder tách một phần số lượng sang bàn mới, giữ nguyên kdsStatus và tính lại tổng 2 đơn")
+    void testSplitOrder_Success() {
+        OrderItem item1 = OrderItem.builder()
+                .id(10L)
+                .productId(101L)
+                .name("Trà Đào")
+                .quantity(3)
+                .unitPrice(new BigDecimal("30000"))
+                .modifierTotal(new BigDecimal("5000"))
+                .modifierOptionIds(List.of(1L))
+                .totalPrice(new BigDecimal("105000"))
+                .kdsStatus(ItemKdsStatus.COOKING)
+                .build();
+        Order source = Order.builder()
+                .id(1L)
+                .orderCode("ORD-SRC")
+                .tableNumber("02")
+                .status(OrderStatus.PREPARING)
+                .subtotal(new BigDecimal("105000"))
+                .totalAmount(new BigDecimal("105000"))
+                .items(new ArrayList<>(List.of(item1)))
+                .build();
+        item1.setOrder(source);
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(source));
+        when(orderRepository.findByTableNumberAndStatusNotIn(eq("09"), anyList())).thenReturn(Collections.emptyList());
+        when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
+
+        SplitOrderRequest req = SplitOrderRequest.builder()
+                .targetTableNumber("09")
+                .items(List.of(new SplitOrderItemRequest(10L, 1)))
+                .build();
+
+        SplitOrderResponse res = orderService.splitOrder(1L, req);
+
+        assertThat(res.getSourceOrder().getItems()).hasSize(1);
+        assertThat(res.getSourceOrder().getItems().get(0).getQuantity()).isEqualTo(2);
+        assertThat(res.getSourceOrder().getTotalAmount()).isEqualByComparingTo("70000");
+
+        assertThat(res.getTargetOrder().getTableNumber()).isEqualTo("09");
+        assertThat(res.getTargetOrder().getOrderType()).isEqualTo(OrderType.DINE_IN);
+        assertThat(res.getTargetOrder().getItems()).hasSize(1);
+        assertThat(res.getTargetOrder().getItems().get(0).getQuantity()).isEqualTo(1);
+        assertThat(res.getTargetOrder().getItems().get(0).getKdsStatus()).isEqualTo(ItemKdsStatus.COOKING);
+        assertThat(res.getTargetOrder().getItems().get(0).getModifierOptionIds()).containsExactly(1L);
+        assertThat(res.getTargetOrder().getTotalAmount()).isEqualByComparingTo("35000");
+    }
+
+    @Test
+    @DisplayName("splitOrder ném BusinessException khi tách toàn bộ món (nên dùng Chuyển bàn)")
+    void testSplitOrder_AllItems_ThrowsBusinessException() {
+        OrderItem item1 = OrderItem.builder()
+                .id(10L)
+                .productId(101L)
+                .name("Trà Đào")
+                .quantity(2)
+                .unitPrice(new BigDecimal("30000"))
+                .totalPrice(new BigDecimal("60000"))
+                .build();
+        Order source = Order.builder()
+                .id(1L)
+                .tableNumber("02")
+                .status(OrderStatus.PENDING)
+                .items(new ArrayList<>(List.of(item1)))
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(source));
+        when(orderRepository.findByTableNumberAndStatusNotIn(eq("09"), anyList())).thenReturn(Collections.emptyList());
+
+        SplitOrderRequest req = SplitOrderRequest.builder()
+                .targetTableNumber("09")
+                .items(List.of(new SplitOrderItemRequest(10L, 2)))
+                .build();
+
+        assertThatThrownBy(() -> orderService.splitOrder(1L, req))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Chuyển bàn");
+    }
+
+    @Test
+    @DisplayName("cancelOrder chặn hủy đơn đã thanh toán (PAID)")
+    void testCancelOrder_PaidOrder_ThrowsBusinessException() {
+        sampleOrder.setStatus(OrderStatus.PREPARING);
+        sampleOrder.setPaymentStatus(PaymentStatus.PAID);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(sampleOrder));
+
+        assertThatThrownBy(() -> orderService.cancelOrder(1L, "Khách đổi ý"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("hoàn tiền");
+
+        verify(inventoryClient, never()).releaseInventory(any());
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("cancelOrder giải phóng giữ chỗ tồn kho khi hủy đơn chưa thanh toán")
+    void testCancelOrder_UnpaidOrder_ReleasesInventory() {
+        sampleOrder.setStatus(OrderStatus.PENDING);
+        sampleOrder.setPaymentStatus(PaymentStatus.UNPAID);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(sampleOrder));
+        when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
+
+        orderService.cancelOrder(1L, "Hủy bàn");
+
+        assertThat(sampleOrder.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        verify(inventoryClient).releaseInventory(any());
     }
 }

@@ -3,6 +3,7 @@ package com.smartpos.cataloginventory.service.impl;
 import com.smartpos.cataloginventory.domain.Category;
 import com.smartpos.cataloginventory.domain.Ingredient;
 import com.smartpos.cataloginventory.domain.ModifierGroup;
+import com.smartpos.cataloginventory.domain.ModifierOption;
 import com.smartpos.cataloginventory.domain.Product;
 import com.smartpos.cataloginventory.domain.ProductVariant;
 import com.smartpos.cataloginventory.domain.Recipe;
@@ -10,6 +11,8 @@ import com.smartpos.cataloginventory.dto.request.ProductCreateRequest;
 import com.smartpos.cataloginventory.dto.request.ProductUpdateRequest;
 import com.smartpos.cataloginventory.dto.request.ProductVariantRequest;
 import com.smartpos.cataloginventory.dto.response.CategoryMenuResponse;
+import com.smartpos.cataloginventory.dto.response.ModifierGroupResponse;
+import com.smartpos.cataloginventory.dto.response.ModifierOptionResponse;
 import com.smartpos.cataloginventory.dto.response.ProductDetailResponse;
 import com.smartpos.cataloginventory.dto.response.ProductSummaryResponse;
 import com.smartpos.cataloginventory.dto.response.ProductVariantResponse;
@@ -102,12 +105,20 @@ public class ProductServiceImpl implements ProductService {
         // 2. Lấy toàn bộ món ăn đang kinh doanh kèm chi tiết Size và Topping (đã tối ưu truy vấn)
         List<Product> activeProducts = productRepository.findActiveMenuProducts();
 
-        // 2b. Tải công thức BOM theo món và theo size để tính trạng thái còn hàng (inStock)
+        // 2b. Tải công thức BOM theo món, theo size và theo topping để tính inStock + maxServings
         List<Long> productIds = activeProducts.stream().map(Product::getId).toList();
         List<Long> variantIds = activeProducts.stream()
                 .filter(p -> p.getVariants() != null)
                 .flatMap(p -> p.getVariants().stream())
                 .map(ProductVariant::getId)
+                .toList();
+        List<Long> optionIds = activeProducts.stream()
+                .filter(p -> p.getModifierGroups() != null)
+                .flatMap(p -> p.getModifierGroups().stream())
+                .filter(g -> g.getOptions() != null)
+                .flatMap(g -> g.getOptions().stream())
+                .map(ModifierOption::getId)
+                .distinct()
                 .toList();
 
         Map<Long, List<Recipe>> baseRecipesByProductId = productIds.isEmpty()
@@ -120,6 +131,11 @@ public class ProductServiceImpl implements ProductService {
                 : recipeRepository.findByVariantIdsWithIngredient(variantIds).stream()
                         .collect(Collectors.groupingBy(r -> r.getVariant().getId()));
 
+        Map<Long, List<Recipe>> modifierRecipesByOptionId = optionIds.isEmpty()
+                ? Collections.emptyMap()
+                : recipeRepository.findByModifierOptionIdInWithIngredient(optionIds).stream()
+                        .collect(Collectors.groupingBy(r -> r.getModifierOption().getId()));
+
         // 3. Gom nhóm sản phẩm theo categoryId
         Map<Long, List<Product>> productsByCategory = activeProducts.stream()
                 .collect(Collectors.groupingBy(p -> p.getCategory().getId()));
@@ -131,20 +147,58 @@ public class ProductServiceImpl implements ProductService {
                     .map(productMapper::toDetailResponse)
                     .map(resp -> {
                         if (resp.getModifierGroups() != null) {
-                            resp.setModifierGroups(resp.getModifierGroups().stream()
+                            List<ModifierGroupResponse> activeGroups = resp.getModifierGroups().stream()
                                     .filter(g -> Boolean.TRUE.equals(g.getIsActive()))
-                                    .toList());
-                        }
-                        boolean baseInStock = areRecipesInStock(baseRecipesByProductId.get(resp.getId()));
-                        if (resp.getVariants() != null && !resp.getVariants().isEmpty()) {
-                            for (ProductVariantResponse variantResp : resp.getVariants()) {
-                                boolean variantInStock = areRecipesInStock(variantRecipesByVariantId.get(variantResp.getId()));
-                                variantResp.setInStock(baseInStock && variantInStock);
+                                    .toList();
+                            for (ModifierGroupResponse group : activeGroups) {
+                                if (group.getOptions() != null) {
+                                    for (ModifierOptionResponse opt : group.getOptions()) {
+                                        List<Recipe> optRecipes = resolveModifierRecipesForProduct(
+                                                modifierRecipesByOptionId.get(opt.getId()), resp.getId());
+                                        Integer optServings = calculateMaxServings(optRecipes);
+                                        opt.setInStock(optServings == null || optServings > 0);
+                                    }
+                                }
                             }
-                            resp.setInStock(resp.getVariants().stream()
-                                    .anyMatch(v -> Boolean.TRUE.equals(v.getInStock())));
+                            resp.setModifierGroups(activeGroups);
+                        }
+
+                        List<Recipe> baseRecipes = baseRecipesByProductId.getOrDefault(resp.getId(), Collections.emptyList());
+                        Integer baseMaxServings = calculateMaxServings(baseRecipes);
+
+                        if (resp.getVariants() != null && !resp.getVariants().isEmpty()) {
+                            boolean anyVariantInStock = false;
+                            boolean anyUnlimitedVariant = false;
+                            int maxVariantServings = 0;
+
+                            for (ProductVariantResponse variantResp : resp.getVariants()) {
+                                List<Recipe> variantRecipes = variantRecipesByVariantId.getOrDefault(
+                                        variantResp.getId(), Collections.emptyList());
+                                List<Recipe> combined = new ArrayList<>(baseRecipes.size() + variantRecipes.size());
+                                combined.addAll(baseRecipes);
+                                combined.addAll(variantRecipes);
+
+                                Integer vMax = calculateMaxServings(combined);
+                                variantResp.setMaxServings(vMax);
+                                boolean vInStock = (vMax == null || vMax > 0);
+                                variantResp.setInStock(vInStock);
+
+                                if (vInStock) {
+                                    anyVariantInStock = true;
+                                    if (vMax == null) {
+                                        anyUnlimitedVariant = true;
+                                    } else {
+                                        maxVariantServings = Math.max(maxVariantServings, vMax);
+                                    }
+                                }
+                            }
+                            resp.setInStock(anyVariantInStock);
+                            resp.setMaxServings(anyVariantInStock
+                                    ? (anyUnlimitedVariant ? null : maxVariantServings)
+                                    : 0);
                         } else {
-                            resp.setInStock(baseInStock);
+                            resp.setMaxServings(baseMaxServings);
+                            resp.setInStock(baseMaxServings == null || baseMaxServings > 0);
                         }
                         return resp;
                     })
@@ -159,22 +213,42 @@ public class ProductServiceImpl implements ProductService {
         }).toList();
     }
 
-    private boolean areRecipesInStock(List<Recipe> recipes) {
-        if (recipes == null || recipes.isEmpty()) {
-            return true;
+    private List<Recipe> resolveModifierRecipesForProduct(List<Recipe> allForOption, Long productId) {
+        if (allForOption == null || allForOption.isEmpty()) {
+            return Collections.emptyList();
         }
+        List<Recipe> productSpecific = allForOption.stream()
+                .filter(r -> r.getProduct() != null && r.getProduct().getId().equals(productId))
+                .toList();
+        if (!productSpecific.isEmpty()) {
+            return productSpecific;
+        }
+        return allForOption.stream()
+                .filter(r -> r.getProduct() == null)
+                .toList();
+    }
+
+    private Integer calculateMaxServings(List<Recipe> recipes) {
+        if (recipes == null || recipes.isEmpty()) {
+            return null;
+        }
+        Integer minServings = null;
         for (Recipe recipe : recipes) {
             Ingredient ingredient = recipe.getIngredient();
             if (ingredient == null || !Boolean.TRUE.equals(ingredient.getIsActive())) {
-                return false;
+                return 0;
             }
-            BigDecimal currentStock = ingredient.getCurrentStock() != null ? ingredient.getCurrentStock() : BigDecimal.ZERO;
+            BigDecimal available = ingredient.getAvailableStock();
             BigDecimal needed = recipe.getQuantityNeeded() != null ? recipe.getQuantityNeeded() : BigDecimal.ZERO;
-            if (currentStock.compareTo(BigDecimal.ZERO) <= 0 || currentStock.compareTo(needed) < 0) {
-                return false;
+            if (needed.compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
             }
+            int servings = available.compareTo(BigDecimal.ZERO) <= 0
+                    ? 0
+                    : available.divideToIntegralValue(needed).intValue();
+            minServings = (minServings == null) ? servings : Math.min(minServings, servings);
         }
-        return true;
+        return minServings;
     }
 
     @Override

@@ -24,4 +24,7 @@ public class DeductInventoryRequest {
     @NotEmpty(message = "Danh sách món không được để trống")
     @Valid
     private List<DeductItemRequest> items;
+
+    @Builder.Default
+    private Boolean releaseReserved = true;
 }

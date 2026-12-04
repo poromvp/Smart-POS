@@ -178,6 +178,7 @@ CREATE TABLE "ingredients" (
                                "code" varchar(50) UNIQUE,
                                "unit" varchar(20) NOT NULL,
                                "current_stock" decimal(12,3) NOT NULL DEFAULT 0,
+                               "reserved_stock" decimal(12,3) NOT NULL DEFAULT 0,
                                "min_threshold" decimal(12,3) NOT NULL DEFAULT 0,
                                "cost_per_unit" decimal(12,2) DEFAULT 0,
                                "is_active" boolean DEFAULT true

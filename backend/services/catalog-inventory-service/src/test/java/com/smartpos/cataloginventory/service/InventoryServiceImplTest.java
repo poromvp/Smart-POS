@@ -257,4 +257,71 @@ class InventoryServiceImplTest {
         assertThat(beefIngredient.getCurrentStock()).isEqualByComparingTo("6.50");
         verify(ingredientRepository).save(beefIngredient);
     }
+
+    @Test
+    @DisplayName("reserveInventory giữ chỗ nguyên liệu thành công và chặn khi vượt availableStock")
+    void testReserveAndReleaseInventory_Success() {
+        DeductItemRequest item = new DeductItemRequest();
+        item.setProductId(101L);
+        item.setQuantity(10); // 10 phần: cần 2.00kg bò (5.00 - 0 = 5.00), 10 gói mì
+
+        DeductInventoryRequest request = new DeductInventoryRequest();
+        request.setOrderCode("ORD-RES-01");
+        request.setItems(List.of(item));
+
+        when(productRepository.findAllWithModifiersById(anyCollection())).thenReturn(List.of(productMiCay));
+        when(recipeRepository.findApplicableRecipes(any(), any(), any()))
+                .thenReturn(List.of(recipeBeef, recipeNoodle));
+        when(ingredientRepository.findAllByIdWithLock(anyCollection()))
+                .thenReturn(List.of(beefIngredient, noodleIngredient));
+
+        DeductInventoryResponse reserved = inventoryService.reserveInventory(request);
+
+        assertThat(reserved.getDeductions()).hasSize(2);
+        assertThat(beefIngredient.getReservedStock()).isEqualByComparingTo("2.00");
+        assertThat(beefIngredient.getAvailableStock()).isEqualByComparingTo("3.00");
+        assertThat(noodleIngredient.getReservedStock()).isEqualByComparingTo("10.00");
+
+        // Thử giữ thêm 20 phần nữa (cần 4.00kg bò > 3.00kg khả dụng) -> ném InsufficientStockException
+        item.setQuantity(20);
+        assertThatThrownBy(() -> inventoryService.reserveInventory(request))
+                .isInstanceOf(InsufficientStockException.class);
+
+        // Giải phóng 10 phần đã giữ chỗ
+        item.setQuantity(10);
+        inventoryService.releaseInventory(request);
+        assertThat(beefIngredient.getReservedStock()).isEqualByComparingTo("0.00");
+        assertThat(beefIngredient.getAvailableStock()).isEqualByComparingTo("5.00");
+        assertThat(noodleIngredient.getReservedStock()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    @DisplayName("deductInventory giải phóng reservedStock tương ứng khi thanh toán đơn đã giữ chỗ")
+    void testDeductInventory_ReleasesReservedStock() {
+        beefIngredient.setReservedStock(new BigDecimal("2.00"));
+        noodleIngredient.setReservedStock(new BigDecimal("5.00"));
+
+        DeductItemRequest item = new DeductItemRequest();
+        item.setProductId(101L);
+        item.setQuantity(5); // cần 1.00kg bò, 5 gói mì
+
+        DeductInventoryRequest request = new DeductInventoryRequest();
+        request.setOrderCode("ORD-DED-01");
+        request.setItems(List.of(item));
+
+        when(productRepository.findAllWithModifiersById(anyCollection())).thenReturn(List.of(productMiCay));
+        when(recipeRepository.findApplicableRecipes(any(), any(), any()))
+                .thenReturn(List.of(recipeBeef, recipeNoodle));
+        when(ingredientRepository.findAllByIdWithLock(anyCollection()))
+                .thenReturn(List.of(beefIngredient, noodleIngredient));
+        when(inventoryTransactionRepository.existsByOrderCodeAndTransactionType(
+                "ORD-DED-01", InventoryTransactionType.SALE_DEDUCT)).thenReturn(false);
+
+        inventoryService.deductInventory(request);
+
+        assertThat(beefIngredient.getCurrentStock()).isEqualByComparingTo("4.00");
+        assertThat(beefIngredient.getReservedStock()).isEqualByComparingTo("1.00");
+        assertThat(noodleIngredient.getCurrentStock()).isEqualByComparingTo("15.00");
+        assertThat(noodleIngredient.getReservedStock()).isEqualByComparingTo("0.00");
+    }
 }

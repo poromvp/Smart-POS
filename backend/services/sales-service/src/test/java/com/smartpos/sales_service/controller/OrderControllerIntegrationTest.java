@@ -6,10 +6,15 @@ import com.smartpos.sales_service.dto.request.CheckoutOrderRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderItemRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderRequest;
 import com.smartpos.sales_service.dto.request.InstantCheckoutRequest;
+import com.smartpos.sales_service.dto.request.MergeTableRequest;
 import com.smartpos.sales_service.dto.request.RefundOrderRequest;
+import com.smartpos.sales_service.dto.request.SplitOrderItemRequest;
+import com.smartpos.sales_service.dto.request.SplitOrderRequest;
+import com.smartpos.sales_service.dto.request.TransferTableRequest;
 import com.smartpos.sales_service.dto.response.OrderResponse;
 import com.smartpos.sales_service.dto.response.PageResponse;
 import com.smartpos.sales_service.dto.response.SalesStatisticsResponse;
+import com.smartpos.sales_service.dto.response.SplitOrderResponse;
 import com.smartpos.sales_service.entity.ItemKdsStatus;
 import com.smartpos.sales_service.entity.OrderStatus;
 import com.smartpos.sales_service.entity.OrderType;
@@ -430,5 +435,72 @@ class OrderControllerIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.paymentStatus").value("REFUNDED"));
+    }
+
+    @Test
+    @DisplayName("POST /api/orders/{id}/transfer yêu cầu quyền POS_ACCESS/ORDER_UPDATE và trả về 200 OK")
+    void testTransferTable_SuccessAndRbac() throws Exception {
+        TransferTableRequest req = new TransferTableRequest("08");
+
+        mockMvc.perform(post("/api/orders/1/transfer")
+                        .header(UserContextFilter.HEADER_USER_ROLE, "KITCHEN")
+                        .header(UserContextFilter.HEADER_USER_PERMISSIONS, "KDS_VIEW")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isForbidden());
+
+        OrderResponse res = OrderResponse.builder().id(1L).tableNumber("08").status(OrderStatus.PENDING).build();
+        when(orderService.transferTable(eq(1L), any(TransferTableRequest.class))).thenReturn(res);
+
+        mockMvc.perform(post("/api/orders/1/transfer")
+                        .header(UserContextFilter.HEADER_USER_ROLE, "CASHIER")
+                        .header(UserContextFilter.HEADER_USER_PERMISSIONS, "POS_ACCESS")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.tableNumber").value("08"));
+    }
+
+    @Test
+    @DisplayName("POST /api/orders/{id}/merge trả về 200 OK với đơn đích đã cập nhật")
+    void testMergeOrders_Success() throws Exception {
+        MergeTableRequest req = new MergeTableRequest(2L);
+        OrderResponse res = OrderResponse.builder().id(2L).tableNumber("05").totalAmount(new BigDecimal("100000")).build();
+        when(orderService.mergeOrders(eq(1L), any(MergeTableRequest.class))).thenReturn(res);
+
+        mockMvc.perform(post("/api/orders/1/merge")
+                        .header(UserContextFilter.HEADER_USER_ROLE, "CASHIER")
+                        .header(UserContextFilter.HEADER_USER_PERMISSIONS, "ORDER_UPDATE")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.id").value(2))
+                .andExpect(jsonPath("$.data.totalAmount").value(100000));
+    }
+
+    @Test
+    @DisplayName("POST /api/orders/{id}/split trả về 200 OK với sourceOrder và targetOrder")
+    void testSplitOrder_Success() throws Exception {
+        SplitOrderRequest req = SplitOrderRequest.builder()
+                .targetTableNumber("09")
+                .items(List.of(new SplitOrderItemRequest(10L, 1)))
+                .build();
+        SplitOrderResponse res = SplitOrderResponse.builder()
+                .sourceOrder(OrderResponse.builder().id(1L).tableNumber("02").build())
+                .targetOrder(OrderResponse.builder().id(3L).tableNumber("09").build())
+                .build();
+        when(orderService.splitOrder(eq(1L), any(SplitOrderRequest.class))).thenReturn(res);
+
+        mockMvc.perform(post("/api/orders/1/split")
+                        .header(UserContextFilter.HEADER_USER_ROLE, "CASHIER")
+                        .header(UserContextFilter.HEADER_USER_PERMISSIONS, "POS_ACCESS")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.sourceOrder.tableNumber").value("02"))
+                .andExpect(jsonPath("$.data.targetOrder.tableNumber").value("09"));
     }
 }

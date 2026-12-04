@@ -21,6 +21,7 @@ import {
   UtensilsCrossed,
   AlertTriangle,
   Send,
+  ArrowLeftRight,
 } from "lucide-react";
 import type { RestaurantTable } from "./TableMap";
 import type { ProductDetailResponse } from "@/lib/types/menu";
@@ -75,6 +76,8 @@ export interface InvoicePanelProps {
   onSendToKitchen?: () => void;
   isSendingToKitchen?: boolean;
   hasUnsavedChanges?: boolean;
+  hasBackendOrder?: boolean;
+  onOpenTableActions?: () => void;
 }
 
 export const formatCurrency = (amount: number) => `${amount.toLocaleString("vi-VN")}đ`;
@@ -95,6 +98,8 @@ export default function InvoicePanel({
   onSendToKitchen,
   isSendingToKitchen = false,
   hasUnsavedChanges = false,
+  hasBackendOrder = false,
+  onOpenTableActions,
 }: InvoicePanelProps) {
   const [showMenu, setShowMenu] = useState(false);
   const [query, setQuery] = useState("");
@@ -351,17 +356,35 @@ export default function InvoicePanel({
             {orderItems.length} loại món · {count} phần
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setShowMenu(!showMenu);
-            setPendingItem(null);
-          }}
-          className="flex min-h-11 items-center gap-2 rounded-xl bg-orange-50 px-4 text-sm font-bold text-orange-700 hover:bg-orange-100 cursor-pointer transition"
-        >
-          {showMenu ? <ArrowLeft size={18} /> : <Plus size={18} />}
-          {showMenu ? "Về hóa đơn" : "Thêm món"}
-        </button>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {hasBackendOrder && onOpenTableActions && (
+            <button
+              type="button"
+              onClick={onOpenTableActions}
+              disabled={hasUnsavedChanges}
+              title={
+                hasUnsavedChanges
+                  ? "Vui lòng bấm 'Cập nhật bếp' để lưu thay đổi trước khi chuyển/gộp/tách bàn"
+                  : "Chuyển bàn, gộp bàn hoặc tách món sang bàn khác"
+              }
+              className="flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition"
+            >
+              <ArrowLeftRight size={15} />
+              <span>Chuyển / Gộp / Tách bàn</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setShowMenu(!showMenu);
+              setPendingItem(null);
+            }}
+            className="flex min-h-11 items-center gap-2 rounded-xl bg-orange-50 px-4 text-sm font-bold text-orange-700 hover:bg-orange-100 cursor-pointer transition"
+          >
+            {showMenu ? <ArrowLeft size={18} /> : <Plus size={18} />}
+            {showMenu ? "Về hóa đơn" : "Thêm món"}
+          </button>
+        </div>
       </div>
 
       {showMenu ? (

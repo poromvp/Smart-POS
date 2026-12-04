@@ -63,15 +63,18 @@ public class InventoryServiceImpl implements InventoryService {
             throw new DuplicateResourceException("Đơn hàng '" + orderCode + "' đã được trừ kho trước đó");
         }
 
+        boolean releaseReserved = !Boolean.FALSE.equals(request.getReleaseReserved());
+
         // 3. Kiểm tra đủ tồn kho cho toàn bộ nguyên liệu trước khi trừ bất kỳ thứ gì
         for (Map.Entry<Long, BigDecimal> entry : required.entrySet()) {
             Ingredient ingredient = locked.get(entry.getKey());
             if (ingredient == null) {
                 throw new ResourceNotFoundException("Không tìm thấy nguyên liệu với ID: " + entry.getKey());
             }
-            if (ingredient.getCurrentStock().compareTo(entry.getValue()) < 0) {
+            BigDecimal checkStock = releaseReserved ? ingredient.getCurrentStock() : ingredient.getAvailableStock();
+            if (checkStock.compareTo(entry.getValue()) < 0) {
                 throw new InsufficientStockException(
-                        ingredient.getId(), ingredient.getName(), ingredient.getCurrentStock(), entry.getValue());
+                        ingredient.getId(), ingredient.getName(), checkStock, entry.getValue());
             }
         }
 
@@ -86,6 +89,13 @@ public class InventoryServiceImpl implements InventoryService {
             BigDecimal after = before.subtract(needed);
 
             ingredient.setCurrentStock(after);
+            if (releaseReserved) {
+                BigDecimal currentReserved = ingredient.getReservedStock() != null
+                        ? ingredient.getReservedStock()
+                        : BigDecimal.ZERO;
+                BigDecimal toRelease = currentReserved.min(needed);
+                ingredient.setReservedStock(currentReserved.subtract(toRelease).max(BigDecimal.ZERO));
+            }
 
             transactions.add(InventoryTransaction.builder()
                     .ingredient(ingredient)
@@ -106,6 +116,103 @@ public class InventoryServiceImpl implements InventoryService {
         inventoryTransactionRepository.saveAll(transactions);
 
         return DeductInventoryResponse.builder().orderCode(orderCode).deductions(deductions).build();
+    }
+
+    @Override
+    @Transactional
+    public DeductInventoryResponse reserveInventory(DeductInventoryRequest request) {
+        String orderCode = request.getOrderCode().trim();
+        List<DeductItemRequest> items = request.getItems();
+
+        validateItems(items);
+
+        Map<Long, BigDecimal> required = calculateRequiredIngredients(items);
+        if (required.isEmpty()) {
+            return DeductInventoryResponse.builder().orderCode(orderCode).deductions(List.of()).build();
+        }
+
+        Map<Long, Ingredient> locked = ingredientRepository.findAllByIdWithLock(required.keySet()).stream()
+                .collect(Collectors.toMap(Ingredient::getId, Function.identity()));
+
+        for (Map.Entry<Long, BigDecimal> entry : required.entrySet()) {
+            Ingredient ingredient = locked.get(entry.getKey());
+            if (ingredient == null) {
+                throw new ResourceNotFoundException("Không tìm thấy nguyên liệu với ID: " + entry.getKey());
+            }
+            BigDecimal available = ingredient.getAvailableStock();
+            if (available.compareTo(entry.getValue()) < 0) {
+                throw new InsufficientStockException(
+                        ingredient.getId(), ingredient.getName(), available, entry.getValue());
+            }
+        }
+
+        List<DeductInventoryResponse.IngredientDeduction> reservations = new ArrayList<>();
+        for (Map.Entry<Long, BigDecimal> entry : required.entrySet()) {
+            Ingredient ingredient = locked.get(entry.getKey());
+            BigDecimal needed = entry.getValue();
+            BigDecimal availableBefore = ingredient.getAvailableStock();
+            BigDecimal currentReserved = ingredient.getReservedStock() != null
+                    ? ingredient.getReservedStock()
+                    : BigDecimal.ZERO;
+
+            ingredient.setReservedStock(currentReserved.add(needed));
+
+            reservations.add(DeductInventoryResponse.IngredientDeduction.builder()
+                    .ingredientId(ingredient.getId())
+                    .ingredientName(ingredient.getName())
+                    .unit(ingredient.getUnit())
+                    .quantityDeducted(needed)
+                    .stockBefore(availableBefore)
+                    .stockAfter(availableBefore.subtract(needed))
+                    .build());
+        }
+
+        return DeductInventoryResponse.builder().orderCode(orderCode).deductions(reservations).build();
+    }
+
+    @Override
+    @Transactional
+    public DeductInventoryResponse releaseInventory(DeductInventoryRequest request) {
+        String orderCode = request.getOrderCode().trim();
+        List<DeductItemRequest> items = request.getItems();
+
+        validateItems(items);
+
+        Map<Long, BigDecimal> required = calculateRequiredIngredients(items);
+        if (required.isEmpty()) {
+            return DeductInventoryResponse.builder().orderCode(orderCode).deductions(List.of()).build();
+        }
+
+        Map<Long, Ingredient> locked = ingredientRepository.findAllByIdWithLock(required.keySet()).stream()
+                .collect(Collectors.toMap(Ingredient::getId, Function.identity()));
+
+        List<DeductInventoryResponse.IngredientDeduction> releases = new ArrayList<>();
+        for (Map.Entry<Long, BigDecimal> entry : required.entrySet()) {
+            Ingredient ingredient = locked.get(entry.getKey());
+            if (ingredient == null) {
+                continue;
+            }
+            BigDecimal toRelease = entry.getValue();
+            BigDecimal availableBefore = ingredient.getAvailableStock();
+            BigDecimal currentReserved = ingredient.getReservedStock() != null
+                    ? ingredient.getReservedStock()
+                    : BigDecimal.ZERO;
+            BigDecimal nextReserved = currentReserved.subtract(toRelease).max(BigDecimal.ZERO);
+            BigDecimal actualReleased = currentReserved.subtract(nextReserved);
+
+            ingredient.setReservedStock(nextReserved);
+
+            releases.add(DeductInventoryResponse.IngredientDeduction.builder()
+                    .ingredientId(ingredient.getId())
+                    .ingredientName(ingredient.getName())
+                    .unit(ingredient.getUnit())
+                    .quantityDeducted(actualReleased)
+                    .stockBefore(availableBefore)
+                    .stockAfter(ingredient.getAvailableStock())
+                    .build());
+        }
+
+        return DeductInventoryResponse.builder().orderCode(orderCode).deductions(releases).build();
     }
 
     @Override

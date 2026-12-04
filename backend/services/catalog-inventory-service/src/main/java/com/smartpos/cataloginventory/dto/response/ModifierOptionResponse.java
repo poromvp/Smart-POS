@@ -13,4 +13,6 @@ public class ModifierOptionResponse {
     private Long id;
     private String name;
     private BigDecimal price;
+    @Builder.Default
+    private Boolean inStock = true;
 }

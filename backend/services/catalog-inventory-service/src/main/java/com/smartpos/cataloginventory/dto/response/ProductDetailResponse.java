@@ -23,6 +23,7 @@ public class ProductDetailResponse {
     private Boolean isActive;
     @Builder.Default
     private Boolean inStock = true;
+    private Integer maxServings;
     private LocalDateTime createdAt;
     private List<ProductVariantResponse> variants;
     private List<ModifierGroupResponse> modifierGroups;

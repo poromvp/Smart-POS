@@ -28,6 +28,7 @@ export interface CartItemInput {
   toppings?: string[];
   sweetness?: string;
   note: string;
+  quantity?: number;
 }
 
 const CART_STORAGE_KEY = "guest-cart-v1";
@@ -90,7 +91,7 @@ export function useGuestCart(tableId: string) {
         toppings: input.toppings || [],
         sweetness: input.sweetness || "",
         note: input.note,
-        quantity: 1,
+        quantity: Math.max(1, input.quantity ?? 1),
       },
     ]);
   }, []);

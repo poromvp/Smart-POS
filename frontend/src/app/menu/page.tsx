@@ -146,6 +146,7 @@ function MenuPageContent() {
       toppings: modifierLabels,
       sweetness: "",
       note: selection.note,
+      quantity: selection.quantity,
     });
 
     setSelectedItem(null);

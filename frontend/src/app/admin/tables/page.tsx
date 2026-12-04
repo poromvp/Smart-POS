@@ -4,12 +4,33 @@ import React, { useMemo, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { useToast } from "@/components/ui/ToastProvider";
 import { RefreshCw, Printer } from "lucide-react";
+import {
+  ALL_TABLE_NUMBERS,
+  TABLE_AREAS,
+  getTableArea,
+  type TableArea,
+} from "@/lib/table-areas";
 
 export default function AdminTablesQrPage() {
   const toast = useToast();
 
-  const [selectedArea, setSelectedArea] = useState("Tầng 1");
+  const [selectedArea, setSelectedArea] = useState<"all" | TableArea>("all");
   const [selectedTable, setSelectedTable] = useState("Bàn 1");
+
+  const availableTableNumbers = useMemo(() => {
+    if (selectedArea === "all") return ALL_TABLE_NUMBERS;
+    return TABLE_AREAS.find((a) => a.name === selectedArea)?.tableNumbers ?? ALL_TABLE_NUMBERS;
+  }, [selectedArea]);
+
+  const handleAreaChange = (area: "all" | TableArea) => {
+    setSelectedArea(area);
+    if (area === "all") return;
+    const areaTables = TABLE_AREAS.find((a) => a.name === area)?.tableNumbers ?? [];
+    const currentNum = parseInt(selectedTable.replace(/[^0-9]/g, ""), 10);
+    if (areaTables.length > 0 && !areaTables.includes(currentNum)) {
+      setSelectedTable(`Bàn ${areaTables[0]}`);
+    }
+  };
   const [publicAppUrl, setPublicAppUrl] = useState(
     process.env.NEXT_PUBLIC_PUBLIC_APP_URL ||
       (typeof window !== "undefined" ? window.location.origin : "")
@@ -106,12 +127,15 @@ export default function AdminTablesQrPage() {
               </label>
               <select
                 value={selectedArea}
-                onChange={(e) => setSelectedArea(e.target.value)}
+                onChange={(e) => handleAreaChange(e.target.value as "all" | TableArea)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-gray-800 text-sm font-medium focus:ring-2 focus:ring-orange-500 outline-none bg-white"
               >
-                <option value="Tầng 1">Tầng 1</option>
-                <option value="Tầng 2">Tầng 2</option>
-                <option value="Khu VIP">Khu VIP</option>
+                <option value="all">Tất cả khu vực</option>
+                {TABLE_AREAS.map((area) => (
+                  <option key={area.name} value={area.name}>
+                    {area.name}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -124,14 +148,11 @@ export default function AdminTablesQrPage() {
                 onChange={(e) => setSelectedTable(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-gray-800 text-sm font-medium focus:ring-2 focus:ring-orange-500 outline-none bg-white"
               >
-                {Array.from({ length: 20 }, (_, i) => {
-                  const num = i + 1;
-                  return (
-                    <option key={num} value={`Bàn ${num}`}>
-                      Bàn {num}
-                    </option>
-                  );
-                })}
+                {availableTableNumbers.map((num) => (
+                  <option key={num} value={`Bàn ${num}`}>
+                    Bàn {num}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -158,7 +179,7 @@ export default function AdminTablesQrPage() {
               </div>
             )}
             <span className="text-xs font-bold text-gray-700">
-              {selectedTable}
+              {selectedTable} • {getTableArea(selectedTable)}
             </span>
             <span className="mt-1 max-w-full truncate text-[10px] text-gray-500">
               {guestMenuUrl}

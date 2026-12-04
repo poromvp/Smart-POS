@@ -929,6 +929,8 @@ export default function PosPage() {
                     menuItems={menuItems}
                     orderStatus={backendOrdersByTable[selectedTable.id]?.status}
                     orderCode={backendOrdersByTable[selectedTable.id]?.orderCode}
+                    initialPromotionCode={backendOrdersByTable[selectedTable.id]?.promotionCode}
+                    initialDiscountAmount={backendOrdersByTable[selectedTable.id]?.discountAmount}
                     hasUnsavedChanges={hasUnsavedOrderChanges(
                       selectedOrder,
                       backendOrdersByTable[selectedTable.id]

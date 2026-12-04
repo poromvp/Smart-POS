@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Armchair, Search } from "lucide-react";
 import type { OrderStatus } from "@/lib/types/sales";
+import { TABLE_AREAS, getTableArea, type TableArea } from "@/lib/table-areas";
 
 export interface RestaurantTable {
   id: string;
@@ -27,8 +28,12 @@ export default function TableMap({
 }: TableMapProps) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
-  const occupied = tables.filter((table) => table.status === "occupied").length;
-  const visible = tables.filter(
+  const [areaFilter, setAreaFilter] = useState<"all" | TableArea>("all");
+  const areaTables = tables.filter(
+    (table) => areaFilter === "all" || getTableArea(table.id) === areaFilter
+  );
+  const occupied = areaTables.filter((table) => table.status === "occupied").length;
+  const visible = areaTables.filter(
     (table) =>
       (filter === "all" || table.status === filter) &&
       table.name.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi"))
@@ -46,11 +51,43 @@ export default function TableMap({
           className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none"
         />
       </label>
-      <div className="my-3 flex flex-wrap gap-2">
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          aria-pressed={areaFilter === "all"}
+          onClick={() => setAreaFilter("all")}
+          className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer ${
+            areaFilter === "all"
+              ? "bg-orange-600 text-white"
+              : "bg-orange-50 text-orange-700 hover:bg-orange-100"
+          }`}
+        >
+          Tất cả khu vực
+        </button>
+        {TABLE_AREAS.map((area) => {
+          const isActive = areaFilter === area.name;
+          return (
+            <button
+              key={area.name}
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => setAreaFilter(area.name)}
+              className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                isActive
+                  ? "bg-orange-600 text-white"
+                  : "bg-orange-50 text-orange-700 hover:bg-orange-100"
+              }`}
+            >
+              {area.name}
+            </button>
+          );
+        })}
+      </div>
+      <div className="my-2.5 flex flex-wrap gap-2">
         {[
-          ["all", `Tất cả (${tables.length})`],
+          ["all", `Tất cả (${areaTables.length})`],
           ["occupied", `Đang dùng (${occupied})`],
-          ["empty", `Trống (${tables.length - occupied})`],
+          ["empty", `Trống (${areaTables.length - occupied})`],
         ].map(([value, label]) => (
           <button
             key={value}
@@ -91,6 +128,13 @@ export default function TableMap({
                 <span className="flex w-full items-center justify-between gap-2 font-bold">
                   <span>{table.name}</span>
                   <Armchair size={18} aria-hidden="true" />
+                </span>
+                <span
+                  className={`mt-0.5 text-[10px] font-semibold ${
+                    selected ? "text-orange-100" : "text-slate-400"
+                  }`}
+                >
+                  {getTableArea(table.id)}
                 </span>
 
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">

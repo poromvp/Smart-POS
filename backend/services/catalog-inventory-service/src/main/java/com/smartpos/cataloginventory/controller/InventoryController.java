@@ -36,6 +36,22 @@ public class InventoryController {
         return ResponseEntity.ok(ApiResponse.ok(response, "Trừ kho thành công"));
     }
 
+    @PostMapping("/reserve")
+    @RequirePermissions(allowInternal = true)
+    public ResponseEntity<ApiResponse<DeductInventoryResponse>> reserveInventory(
+            @Valid @RequestBody DeductInventoryRequest request) {
+        DeductInventoryResponse response = inventoryService.reserveInventory(request);
+        return ResponseEntity.ok(ApiResponse.ok(response, "Giữ chỗ tồn kho thành công"));
+    }
+
+    @PostMapping("/release")
+    @RequirePermissions(allowInternal = true)
+    public ResponseEntity<ApiResponse<DeductInventoryResponse>> releaseInventory(
+            @Valid @RequestBody DeductInventoryRequest request) {
+        DeductInventoryResponse response = inventoryService.releaseInventory(request);
+        return ResponseEntity.ok(ApiResponse.ok(response, "Giải phóng giữ chỗ tồn kho thành công"));
+    }
+
     @PostMapping("/adjust")
     @RequirePermissions(anyOf = {"INVENTORY_EXPORT", "INVENTORY_IMPORT"})
     public ResponseEntity<ApiResponse<InventoryAdjustmentResponse>> adjustInventory(

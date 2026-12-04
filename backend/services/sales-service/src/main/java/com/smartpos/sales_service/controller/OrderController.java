@@ -5,6 +5,7 @@ import com.smartpos.sales_service.dto.response.ApiResponse;
 import com.smartpos.sales_service.dto.response.OrderResponse;
 import com.smartpos.sales_service.dto.response.PageResponse;
 import com.smartpos.sales_service.dto.response.SalesStatisticsResponse;
+import com.smartpos.sales_service.dto.response.SplitOrderResponse;
 import com.smartpos.sales_service.entity.ItemKdsStatus;
 import com.smartpos.sales_service.entity.OrderStatus;
 import com.smartpos.sales_service.security.RequirePermissions;
@@ -195,5 +196,35 @@ public class OrderController {
         String reason = (request != null && request.getReason() != null) ? request.getReason() : "Hủy theo yêu cầu";
         orderService.cancelOrder(id, reason);
         return ResponseEntity.ok(ApiResponse.success(null, "Hủy đơn hàng thành công"));
+    }
+
+    @PostMapping("/{id}/transfer")
+    @RequirePermissions(anyOf = {"POS_ACCESS", "ORDER_UPDATE"})
+    @Operation(summary = "Chuyển đơn hàng sang bàn trống khác")
+    public ResponseEntity<ApiResponse<OrderResponse>> transferTable(
+            @PathVariable Long id,
+            @Valid @RequestBody TransferTableRequest request) {
+        OrderResponse response = orderService.transferTable(id, request);
+        return ResponseEntity.ok(ApiResponse.success(response, "Chuyển bàn thành công"));
+    }
+
+    @PostMapping("/{id}/merge")
+    @RequirePermissions(anyOf = {"POS_ACCESS", "ORDER_UPDATE"})
+    @Operation(summary = "Gộp đơn hàng hiện tại vào đơn hàng đang hoạt động ở bàn khác")
+    public ResponseEntity<ApiResponse<OrderResponse>> mergeOrders(
+            @PathVariable Long id,
+            @Valid @RequestBody MergeTableRequest request) {
+        OrderResponse response = orderService.mergeOrders(id, request);
+        return ResponseEntity.ok(ApiResponse.success(response, "Gộp bàn thành công"));
+    }
+
+    @PostMapping("/{id}/split")
+    @RequirePermissions(anyOf = {"POS_ACCESS", "ORDER_UPDATE"})
+    @Operation(summary = "Tách một phần món ăn từ đơn hàng hiện tại sang bàn trống mới")
+    public ResponseEntity<ApiResponse<SplitOrderResponse>> splitOrder(
+            @PathVariable Long id,
+            @Valid @RequestBody SplitOrderRequest request) {
+        SplitOrderResponse response = orderService.splitOrder(id, request);
+        return ResponseEntity.ok(ApiResponse.success(response, "Tách bàn thành công"));
     }
 }

@@ -4,11 +4,15 @@ import com.smartpos.sales_service.dto.request.CheckoutOrderRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderItemRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderRequest;
 import com.smartpos.sales_service.dto.request.InstantCheckoutRequest;
+import com.smartpos.sales_service.dto.request.MergeTableRequest;
 import com.smartpos.sales_service.dto.request.RefundOrderRequest;
+import com.smartpos.sales_service.dto.request.SplitOrderRequest;
+import com.smartpos.sales_service.dto.request.TransferTableRequest;
 import com.smartpos.sales_service.dto.request.UpdatePaymentRequest;
 import com.smartpos.sales_service.dto.response.OrderResponse;
 import com.smartpos.sales_service.dto.response.PageResponse;
 import com.smartpos.sales_service.dto.response.SalesStatisticsResponse;
+import com.smartpos.sales_service.dto.response.SplitOrderResponse;
 import com.smartpos.sales_service.entity.ItemKdsStatus;
 import com.smartpos.sales_service.entity.Order;
 import com.smartpos.sales_service.entity.OrderStatus;
@@ -60,6 +64,12 @@ public interface OrderService {
     void cancelOrder(Long id);
 
     void cancelOrder(Long id, String reason);
+
+    OrderResponse transferTable(Long id, TransferTableRequest request);
+
+    OrderResponse mergeOrders(Long sourceOrderId, MergeTableRequest request);
+
+    SplitOrderResponse splitOrder(Long sourceOrderId, SplitOrderRequest request);
 
     SalesStatisticsResponse getSalesStatistics(String period);
 

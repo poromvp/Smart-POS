@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import Image from "next/image";
-import { Utensils, X, Check } from "lucide-react";
+import { Utensils, X, Check, Minus, Plus } from "lucide-react";
 import type {
   ProductDetailResponse,
   ProductVariantResponse,
@@ -21,6 +21,7 @@ export interface ModifierSelection {
   variant?: ProductVariantResponse;
   modifiers: SelectedModifierOption[];
   note: string;
+  quantity: number;
 }
 
 interface ModifierModalProps {
@@ -69,8 +70,25 @@ function ModifierModalDialog({
     Record<number, number[]>
   >({});
 
-  // State ghi chú
+  // State ghi chú & số lượng
   const [note, setNote] = useState("");
+  const [quantity, setQuantity] = useState(1);
+
+  // Giới hạn số phần tối đa theo tồn kho khả dụng (BOM)
+  const rawMaxServings = selectedVariant
+    ? selectedVariant.maxServings
+    : item.maxServings;
+  const maxQty =
+    typeof rawMaxServings === "number" && Number.isFinite(rawMaxServings) && rawMaxServings > 0
+      ? rawMaxServings
+      : null;
+
+  const handleSelectVariant = (v: ProductVariantResponse) => {
+    setSelectedVariant(v);
+    if (typeof v.maxServings === "number" && v.maxServings > 0) {
+      setQuantity((q) => Math.min(q, v.maxServings!));
+    }
+  };
 
   // Xử lý chọn/bỏ chọn một Option trong Group
   const handleToggleOption = (
@@ -141,7 +159,8 @@ function ModifierModalDialog({
     ? selectedVariant.finalPrice
     : item?.basePrice || 0;
 
-  const totalPrice = basePrice + modifierTotal;
+  const unitPrice = basePrice + modifierTotal;
+  const totalPrice = unitPrice * quantity;
 
   const missingRequiredGroups = useMemo(() => {
     if (!item?.modifierGroups) return [];
@@ -158,6 +177,7 @@ function ModifierModalDialog({
       variant: selectedVariant || undefined,
       modifiers: selectedModifierList,
       note: note.trim(),
+      quantity,
     });
     onClose();
   };
@@ -241,7 +261,7 @@ function ModifierModalDialog({
                       key={v.id}
                       type="button"
                       disabled={isVariantOut}
-                      onClick={() => !isVariantOut && setSelectedVariant(v)}
+                      onClick={() => !isVariantOut && handleSelectVariant(v)}
                       className={`flex flex-col items-start justify-between rounded-xl border p-3 text-left transition ${
                         isVariantOut
                           ? "border-stone-200 bg-stone-50 opacity-60 cursor-not-allowed"
@@ -296,14 +316,17 @@ function ModifierModalDialog({
                   <div className="space-y-2">
                     {group.options.map((opt) => {
                       const isChecked = currentChosen.includes(opt.id);
+                      const isOptOut = opt.inStock === false;
 
                       return (
                         <label
                           key={opt.id}
-                          className={`flex min-h-12 cursor-pointer items-center justify-between rounded-xl border px-3.5 py-2.5 transition ${
-                            isChecked
-                              ? "border-[#b42318] bg-red-50/50"
-                              : "border-orange-100 bg-white hover:border-orange-200"
+                          className={`flex min-h-12 items-center justify-between rounded-xl border px-3.5 py-2.5 transition ${
+                            isOptOut
+                              ? "border-stone-200 bg-stone-50 opacity-60 cursor-not-allowed"
+                              : isChecked
+                              ? "border-[#b42318] bg-red-50/50 cursor-pointer"
+                              : "border-orange-100 bg-white hover:border-orange-200 cursor-pointer"
                           }`}
                         >
                           <div className="flex items-center gap-3">
@@ -311,23 +334,33 @@ function ModifierModalDialog({
                               type={group.isMultiple ? "checkbox" : "radio"}
                               name={`group-${group.id}`}
                               checked={isChecked}
-                              onChange={() =>
-                                handleToggleOption(
-                                  group.id,
-                                  opt.id,
-                                  group.isMultiple,
-                                  group.isRequired
-                                )
-                              }
+                              disabled={isOptOut}
+                              onChange={() => {
+                                if (!isOptOut) {
+                                  handleToggleOption(
+                                    group.id,
+                                    opt.id,
+                                    group.isMultiple,
+                                    group.isRequired
+                                  );
+                                }
+                              }}
                               className="h-4 w-4 accent-[#b42318]"
                             />
                             <span className="text-sm font-medium text-stone-800">
                               {opt.name}
                             </span>
+                            {isOptOut && (
+                              <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700">
+                                Hết hàng
+                              </span>
+                            )}
                           </div>
 
                           <span className="text-xs font-semibold text-[#b42318]">
-                            {opt.price > 0
+                            {isOptOut
+                              ? "Hết hàng"
+                              : opt.price > 0
                               ? `+${opt.price.toLocaleString("vi-VN")}₫`
                               : "Miễn phí"}
                           </span>
@@ -354,23 +387,56 @@ function ModifierModalDialog({
           </section>
         </div>
 
-        {/* Footer: Nút Thêm vào giỏ */}
-        <div className="sticky bottom-0 border-t border-orange-100 bg-[#fffdfa]/95 backdrop-blur p-4">
+        {/* Footer: Chọn số lượng & Nút Thêm vào giỏ */}
+        <div className="sticky bottom-0 border-t border-orange-100 bg-[#fffdfa]/95 backdrop-blur p-4 space-y-2">
+          {maxQty !== null && (
+            <div className="text-[11px] font-medium text-stone-500">
+              Còn tối đa <span className="font-bold text-[#b42318]">{maxQty}</span> phần theo tồn kho hiện tại
+            </div>
+          )}
+          <div className="flex items-center gap-3">
+          <div className="flex items-center rounded-xl border border-orange-200 bg-white px-1.5 py-1 shrink-0">
+            <button
+              type="button"
+              aria-label="Giảm số lượng"
+              disabled={quantity <= 1}
+              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-stone-700 hover:bg-orange-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Minus size={16} />
+            </button>
+            <span className="min-w-8 text-center text-sm font-bold text-stone-900 tabular-nums">
+              {quantity}
+            </span>
+            <button
+              type="button"
+              aria-label="Tăng số lượng"
+              disabled={maxQty !== null && quantity >= maxQty}
+              onClick={() =>
+                setQuantity((q) => (maxQty !== null ? Math.min(maxQty, q + 1) : q + 1))
+              }
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-stone-700 hover:bg-orange-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Plus size={16} />
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={handleAdd}
             disabled={missingRequiredGroups.length > 0}
-            className="flex min-h-12 w-full items-center justify-between rounded-xl bg-[#b42318] px-5 text-white shadow-lg shadow-red-200 transition active:scale-[0.98] hover:bg-[#8f1d15] disabled:bg-stone-300 disabled:shadow-none disabled:cursor-not-allowed"
+            className="flex min-h-12 flex-1 items-center justify-between rounded-xl bg-[#b42318] px-4 sm:px-5 text-white shadow-lg shadow-red-200 transition active:scale-[0.98] hover:bg-[#8f1d15] disabled:bg-stone-300 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
           >
             <span className="font-semibold text-sm">
               {missingRequiredGroups.length > 0
                 ? `Vui lòng chọn: ${missingRequiredGroups[0].name}`
                 : "Thêm vào giỏ hàng"}
             </span>
-            <span className="text-base font-bold">
+            <span className="text-base font-bold tabular-nums">
               {totalPrice.toLocaleString("vi-VN")}₫
             </span>
           </button>
+          </div>
         </div>
       </div>
     </div>

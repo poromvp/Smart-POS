@@ -360,4 +360,121 @@ test.describe("Suite 3: Core Realtime Flow QR -> KDS -> POS -> BOM -> Loyalty", 
     });
     await expect(page.getByText(/Mã phản hồi: 97/)).toBeVisible();
   });
+
+  test("E2E-CORE-06 @P0: Table Transfer, Split, and Merge on POS with KDS & Backend sync", async ({
+    openRole,
+    request,
+  }) => {
+    const adminToken = await loginViaGateway(
+      request,
+      SEED_USERS.admin.username,
+      SEED_USERS.admin.password
+    );
+    await clearActiveOrdersForTables(request, adminToken, [8, 9]);
+
+    try {
+      const { page: chefPage } = await openRole("chef", "/kds");
+      const { page: cashierPage } = await openRole("cashier", "/pos");
+      const kds = new KdsPage(chefPage);
+      const pos = new PosPage(cashierPage);
+
+      await expect(pos.tableButton(8)).toContainText("Trống");
+      await expect(pos.tableButton(9)).toContainText("Trống");
+
+      // 1. Create an order on Table 8 and send to kitchen
+      await pos.selectTable(8);
+      await pos.addSimpleOrConfiguredItem("Mì Cay Bò Mỹ", { sizeName: "Cấp 1" });
+      await pos.sendToKitchen();
+      await expect(cashierPage.getByText(/Đã gửi đơn #ORD-/)).toBeVisible({ timeout: 15_000 });
+
+      const table8Orders = await fetchOrdersViaApi(request, adminToken, "?tableNumber=8");
+      const orderA = table8Orders.find(
+        (o) => o.status !== "COMPLETED" && o.status !== "CANCELLED"
+      )!;
+      expect(orderA).toBeDefined();
+      await expect(kds.taskCard(orderA.orderCode, "Mì Cay Bò Mỹ")).toBeVisible({ timeout: 10_000 });
+
+      // 2. Transfer Table 8 -> Table 9
+      const transferModal = await pos.openTableActionsModal();
+      await transferModal.getByRole("button", { name: /Bàn 9/ }).click();
+      await transferModal.getByRole("button", { name: "Xác nhận chuyển bàn" }).click();
+      await expect(transferModal).toBeHidden({ timeout: 10_000 });
+
+      await expect(cashierPage.getByRole("heading", { name: "Bàn 9", exact: true })).toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(pos.tableButton(8)).toContainText("Trống", { timeout: 10_000 });
+      await expect(pos.tableButton(9)).toContainText("Đang dùng", { timeout: 10_000 });
+
+      const transferredOrder = await fetchOrderByCodeViaApi(request, adminToken, orderA.orderCode);
+      expect(transferredOrder.tableNumber).toBe("9");
+      await expect(kds.taskCard(orderA.orderCode, "Mì Cay Bò Mỹ")).toBeVisible({ timeout: 10_000 });
+
+      // 3. Add a second item on Table 9, update kitchen, then Split Cà Phê Sữa Đá -> Table 8
+      await pos.addSimpleOrConfiguredItem("Cà Phê Sữa Đá");
+      await pos.updateKitchen();
+      await expect(pos.tableButton(9)).toContainText("Đang dùng");
+
+      const splitModal = await pos.openTableActionsModal();
+      await splitModal.getByRole("button", { name: "Tách bàn" }).click();
+      await splitModal.getByRole("button", { name: /^Bàn 8$/ }).click();
+      await splitModal.getByRole("button", { name: "Tăng số lượng tách Cà Phê Sữa Đá" }).click();
+      await splitModal.getByRole("button", { name: "Xác nhận tách bàn" }).click();
+      await expect(splitModal).toBeHidden({ timeout: 10_000 });
+
+      await expect(pos.tableButton(8)).toContainText("Đang dùng", { timeout: 10_000 });
+      await expect(pos.tableButton(9)).toContainText("Đang dùng", { timeout: 10_000 });
+
+      const splitTable8Orders = await fetchOrdersViaApi(request, adminToken, "?tableNumber=8");
+      const orderSplit = splitTable8Orders.find(
+        (o) => o.status !== "COMPLETED" && o.status !== "CANCELLED"
+      )!;
+      expect(orderSplit).toBeDefined();
+      expect(orderSplit.items).toHaveLength(1);
+      expect(orderSplit.items[0].name).toContain("Cà Phê Sữa Đá");
+
+      const sourceAfterSplit = await fetchOrderByCodeViaApi(request, adminToken, orderA.orderCode);
+      expect(sourceAfterSplit.items).toHaveLength(1);
+      expect(sourceAfterSplit.items[0].name).toContain("Mì Cay Bò Mỹ");
+
+      await kds.switchStation("Quầy bar");
+      await expect(kds.taskCard(orderSplit.orderCode, "Cà Phê Sữa Đá")).toBeVisible({
+        timeout: 10_000,
+      });
+
+      // 4. Merge Table 8 -> Table 9
+      await pos.selectTable(8);
+      const mergeModal = await pos.openTableActionsModal();
+      await mergeModal.getByRole("button", { name: "Gộp bàn" }).click();
+      await mergeModal.getByRole("button", { name: /Bàn 9/ }).click();
+      await mergeModal.getByRole("button", { name: "Xác nhận gộp bàn" }).click();
+      await expect(mergeModal).toBeHidden({ timeout: 10_000 });
+
+      await expect(cashierPage.getByRole("heading", { name: "Bàn 9", exact: true })).toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(pos.tableButton(8)).toContainText("Trống", { timeout: 10_000 });
+      await expect(pos.tableButton(9)).toContainText("Đang dùng", { timeout: 10_000 });
+
+      const mergedSource = await fetchOrderByCodeViaApi(
+        request,
+        adminToken,
+        orderSplit.orderCode
+      );
+      expect(mergedSource.status).toBe("CANCELLED");
+      expect(mergedSource.totalAmount).toBe(0);
+      expect(mergedSource.cancelReason).toContain("Gộp sang bàn 9");
+
+      const mergedTarget = await fetchOrderByCodeViaApi(request, adminToken, orderA.orderCode);
+      expect(mergedTarget.items).toHaveLength(2);
+      expect(mergedTarget.totalAmount).toBeGreaterThan(transferredOrder.totalAmount);
+
+      await expect(kds.taskCard(orderA.orderCode, "Cà Phê Sữa Đá")).toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(kds.taskCard(orderSplit.orderCode)).toHaveCount(0, { timeout: 10_000 });
+    } finally {
+      await clearActiveOrdersForTables(request, adminToken, [8, 9]).catch(() => {});
+    }
+  });
 });

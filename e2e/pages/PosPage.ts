@@ -29,7 +29,9 @@ export class PosPage {
 
   async selectTable(tableNum: number): Promise<void> {
     await this.tableButton(tableNum).click();
-    await expect(this.page.getByRole("heading", { name: `Bàn ${tableNum}` })).toBeVisible();
+    await expect(
+      this.page.getByRole("heading", { name: `Bàn ${tableNum}`, exact: true })
+    ).toBeVisible();
   }
 
   async addSimpleOrConfiguredItem(
@@ -63,6 +65,20 @@ export class PosPage {
 
   async sendToKitchen(): Promise<void> {
     await this.page.getByRole("button", { name: "Gửi bếp" }).click();
+  }
+
+  async updateKitchen(): Promise<void> {
+    await this.page.getByRole("button", { name: "Cập nhật bếp" }).click();
+  }
+
+  async openTableActionsModal(): Promise<Locator> {
+    const btn = this.page.getByRole("button", { name: "Chuyển / Gộp / Tách bàn" });
+    await expect(btn).toBeEnabled({ timeout: 10_000 });
+    await btn.click();
+    const dialog = this.page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(/Chuyển \/ Gộp \/ Tách bàn/)).toBeVisible();
+    return dialog;
   }
 
   async lookupCustomer(phone: string): Promise<void> {

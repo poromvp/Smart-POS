@@ -15,6 +15,10 @@ public interface InventoryService {
 
     DeductInventoryResponse deductInventory(DeductInventoryRequest request);
 
+    DeductInventoryResponse reserveInventory(DeductInventoryRequest request);
+
+    DeductInventoryResponse releaseInventory(DeductInventoryRequest request);
+
     InventoryAdjustmentResponse adjustInventory(InventoryAdjustmentRequest request);
 
     List<LowStockAlertResponse> getLowStockAlerts();

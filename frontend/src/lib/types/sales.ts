@@ -172,6 +172,29 @@ export interface UpdatePaymentRequest {
   paymentMethod?: PaymentMethod;
 }
 
+export interface TransferTableRequest {
+  targetTableNumber: string;
+}
+
+export interface MergeTableRequest {
+  targetOrderId: number;
+}
+
+export interface SplitOrderItemRequest {
+  orderItemId: number;
+  quantity: number;
+}
+
+export interface SplitTableRequest {
+  targetTableNumber: string;
+  items: SplitOrderItemRequest[];
+}
+
+export interface SplitOrderResponse {
+  sourceOrder: OrderResponse;
+  targetOrder: OrderResponse;
+}
+
 export interface CreateVnPayUrlRequest {
   orderId?: number;
   tableId?: number;

@@ -12,12 +12,14 @@ export interface ProductVariantResponse {
   finalPrice: number;
   sku?: string;
   inStock?: boolean;
+  maxServings?: number | null;
 }
 
 export interface ModifierOptionResponse {
   id: number;
   name: string;
   price: number;
+  inStock?: boolean;
 }
 
 export interface ModifierGroupResponse {
@@ -40,6 +42,7 @@ export interface ProductDetailResponse {
   description?: string;
   isActive: boolean;
   inStock?: boolean;
+  maxServings?: number | null;
   createdAt?: string;
   variants: ProductVariantResponse[];
   modifierGroups: ModifierGroupResponse[];

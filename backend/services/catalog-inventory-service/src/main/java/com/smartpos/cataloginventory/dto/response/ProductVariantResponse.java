@@ -17,4 +17,5 @@ public class ProductVariantResponse {
     private String sku;
     @Builder.Default
     private Boolean inStock = true;
+    private Integer maxServings;
 }

@@ -51,6 +51,10 @@ import type {
   PaymentSettingsRequest,
   UpdateOrderStatusRequest,
   UpdatePaymentRequest,
+  TransferTableRequest,
+  MergeTableRequest,
+  SplitTableRequest,
+  SplitOrderResponse,
   PageResponse,
   SalesStatisticsResponse,
   CustomerResponse,
@@ -879,6 +883,44 @@ export async function cancelOrder(id: number, reason?: string): Promise<void> {
     method: "DELETE",
   });
   return handleResponse<void>(res);
+}
+
+export async function transferOrderTable(
+  orderId: number,
+  targetTableNumber: string
+): Promise<OrderResponse> {
+  const payload: TransferTableRequest = { targetTableNumber };
+  const res = await customFetch(`${SALES_API_BASE_URL}/orders/${orderId}/transfer`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return handleResponse<OrderResponse>(res);
+}
+
+export async function mergeOrderTables(
+  sourceOrderId: number,
+  targetOrderId: number
+): Promise<OrderResponse> {
+  const payload: MergeTableRequest = { targetOrderId };
+  const res = await customFetch(`${SALES_API_BASE_URL}/orders/${sourceOrderId}/merge`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return handleResponse<OrderResponse>(res);
+}
+
+export async function splitOrderTable(
+  orderId: number,
+  payload: SplitTableRequest
+): Promise<SplitOrderResponse> {
+  const res = await customFetch(`${SALES_API_BASE_URL}/orders/${orderId}/split`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return handleResponse<SplitOrderResponse>(res);
 }
 
 export async function fetchPagedOrders(params?: {

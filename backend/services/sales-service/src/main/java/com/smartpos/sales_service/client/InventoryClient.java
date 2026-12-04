@@ -15,4 +15,10 @@ public interface InventoryClient {
 
     @PostMapping("/api/inventory/deduct")
     ApiResponse<DeductInventoryResponse> deductInventory(@RequestBody DeductInventoryRequest request);
+
+    @PostMapping("/api/inventory/reserve")
+    ApiResponse<DeductInventoryResponse> reserveInventory(@RequestBody DeductInventoryRequest request);
+
+    @PostMapping("/api/inventory/release")
+    ApiResponse<DeductInventoryResponse> releaseInventory(@RequestBody DeductInventoryRequest request);
 }

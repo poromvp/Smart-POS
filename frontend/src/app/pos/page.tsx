@@ -26,6 +26,9 @@ import StatusBadge from "@/components/ui/StatusBadge";
 import { useToast } from "@/components/ui/ToastProvider";
 import { POS_SIDEBAR_TABS } from "@/lib/workspace-nav";
 import OrderDetailModal, { formatCurrency } from "@/components/pos/OrderDetailModal";
+import TableTransferMergeSplitModal, {
+  type TableActionCompletedPayload,
+} from "@/components/pos/TableTransferMergeSplitModal";
 import {
   fetchMenu,
   fetchOrders,
@@ -132,6 +135,7 @@ export default function PosPage() {
     useState<ProductDetailResponse | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSendingToKitchen, setIsSendingToKitchen] = useState(false);
+  const [isTableActionModalOpen, setIsTableActionModalOpen] = useState(false);
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettingsResponse | null>(null);
 
   // Lịch sử hóa đơn
@@ -369,6 +373,29 @@ export default function PosPage() {
 
   const handleSelectTable = (table: RestaurantTable) => {
     setSelectedTableId(table.id);
+  };
+
+  const handleTableActionCompleted = async (payload: TableActionCompletedPayload) => {
+    if (payload.action === "transfer" || payload.action === "merge") {
+      setSelectedTableId(payload.targetTableId);
+    }
+    await loadActiveOrders();
+    if (payload.action === "transfer") {
+      toast.success(
+        `Đã chuyển sang ${payload.targetTableName}`,
+        "Đơn hàng đã được chuyển bàn và đồng bộ với bếp (KDS)."
+      );
+    } else if (payload.action === "merge") {
+      toast.success(
+        `Đã gộp vào ${payload.targetTableName}`,
+        "Các món đã được gộp sang bàn đích và đồng bộ với bếp (KDS)."
+      );
+    } else {
+      toast.success(
+        `Đã tách món sang ${payload.targetTableName}`,
+        "Đơn mới đã được tạo ở bàn đích và đồng bộ với bếp (KDS)."
+      );
+    }
   };
 
   const handleSelectItem = (menuItem: MenuItem) => {
@@ -935,6 +962,8 @@ export default function PosPage() {
                       selectedOrder,
                       backendOrdersByTable[selectedTable.id]
                     )}
+                    hasBackendOrder={Boolean(backendOrdersByTable[selectedTable.id])}
+                    onOpenTableActions={() => setIsTableActionModalOpen(true)}
                     onAddItem={handleAddItem}
                     onSelectItem={handleSelectItem}
                     onChangeQuantity={handleChangeQuantity}
@@ -1120,6 +1149,16 @@ export default function PosPage() {
           setSelectedDetailOrder(updated);
           void loadCompletedOrders();
         }}
+      />
+
+      <TableTransferMergeSplitModal
+        isOpen={isTableActionModalOpen}
+        onClose={() => setIsTableActionModalOpen(false)}
+        sourceTable={selectedTable}
+        sourceOrder={selectedTable ? backendOrdersByTable[selectedTable.id] ?? null : null}
+        tables={tables}
+        backendOrdersByTable={backendOrdersByTable}
+        onCompleted={handleTableActionCompleted}
       />
     </div>
   );

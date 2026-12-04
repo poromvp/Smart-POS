@@ -10,7 +10,11 @@ import com.smartpos.sales_service.dto.request.CheckoutOrderRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderItemRequest;
 import com.smartpos.sales_service.dto.request.CreateOrderRequest;
 import com.smartpos.sales_service.dto.request.InstantCheckoutRequest;
+import com.smartpos.sales_service.dto.request.MergeTableRequest;
 import com.smartpos.sales_service.dto.request.RefundOrderRequest;
+import com.smartpos.sales_service.dto.request.SplitOrderItemRequest;
+import com.smartpos.sales_service.dto.request.SplitOrderRequest;
+import com.smartpos.sales_service.dto.request.TransferTableRequest;
 import com.smartpos.sales_service.dto.request.UpdatePaymentRequest;
 import com.smartpos.sales_service.dto.response.ApiResponse;
 import com.smartpos.sales_service.dto.response.OrderItemResponse;
@@ -18,6 +22,7 @@ import com.smartpos.sales_service.dto.response.OrderResponse;
 import com.smartpos.sales_service.dto.response.PageResponse;
 import com.smartpos.sales_service.dto.response.PaymentRecordResponse;
 import com.smartpos.sales_service.dto.response.SalesStatisticsResponse;
+import com.smartpos.sales_service.dto.response.SplitOrderResponse;
 import com.smartpos.sales_service.entity.*;
 import com.smartpos.sales_service.exception.BusinessException;
 import com.smartpos.sales_service.exception.ResourceNotFoundException;
@@ -125,6 +130,8 @@ public class OrderServiceImpl implements OrderService {
         }
         order.setTotalAmount(totalAmount);
 
+        reserveInventoryForItems(order.getOrderCode(), order.getItems());
+
         Order savedOrder = orderRepository.save(order);
         OrderResponse response = mapToOrderResponse(savedOrder);
         publishOrderEvent(response);
@@ -156,6 +163,7 @@ public class OrderServiceImpl implements OrderService {
             subtotal = subtotal.add(orderItem.getTotalPrice());
             order.addItem(orderItem);
         }
+
         order.setSubtotal(subtotal);
         return order;
     }
@@ -459,8 +467,13 @@ public class OrderServiceImpl implements OrderService {
 
         // Tự động kích hoạt trừ kho và xử lý tích điểm/voucher khi đơn hàng chuyển sang trạng thái COMPLETED
         if (status == OrderStatus.COMPLETED) {
-            deductInventoryForOrder(order);
+            deductInventoryForOrder(order, true);
             processLoyaltyAndPromotion(order);
+        } else if (status == OrderStatus.CANCELLED) {
+            if (order.getPaymentStatus() == PaymentStatus.PAID) {
+                throw new BusinessException("Không thể hủy đơn hàng đã thanh toán. Vui lòng sử dụng chức năng hoàn tiền.");
+            }
+            releaseInventoryForItems(order.getOrderCode(), order.getItems());
         }
 
         Order updated = orderRepository.save(order);
@@ -484,7 +497,7 @@ public class OrderServiceImpl implements OrderService {
         }
 
         order.setStatus(OrderStatus.COMPLETED);
-        deductInventoryForOrder(order);
+        deductInventoryForOrder(order, true);
         processLoyaltyAndPromotion(order);
 
         Order updated = orderRepository.save(order);
@@ -516,7 +529,8 @@ public class OrderServiceImpl implements OrderService {
                 request.getStaffId(),
                 request.getCashReceived(),
                 request.getTransactionRef(),
-                request.getPaymentNote()
+                request.getPaymentNote(),
+                true
         );
     }
 
@@ -544,7 +558,8 @@ public class OrderServiceImpl implements OrderService {
                 request.getStaffId(),
                 request.getCashReceived(),
                 request.getTransactionRef(),
-                request.getPaymentNote()
+                request.getPaymentNote(),
+                false
         );
     }
 
@@ -602,7 +617,8 @@ public class OrderServiceImpl implements OrderService {
                                                  Long requestedStaffId,
                                                  BigDecimal cashReceived,
                                                  String transactionRef,
-                                                 String paymentNote) {
+                                                 String paymentNote,
+                                                 boolean releaseReserved) {
         recalculateOrderTotalsForPayment(
                 order, customerId, customerPhone, requestedPromoCode, pointsToRedeem, requestedStaffId
         );
@@ -627,7 +643,7 @@ public class OrderServiceImpl implements OrderService {
             }
         }
 
-        OrderResponse preCompleteResponse = finalizeOrderAndDeductInventory(order, paymentMethod);
+        OrderResponse preCompleteResponse = finalizeOrderAndDeductInventory(order, paymentMethod, releaseReserved);
         Order updated = orderRepository.findById(preCompleteResponse.getId()).orElse(order);
 
         // Ghi nhận bản ghi thanh toán chuẩn kế toán vào bảng payments
@@ -660,7 +676,7 @@ public class OrderServiceImpl implements OrderService {
         return response;
     }
 
-    private OrderResponse finalizeOrderAndDeductInventory(Order order, PaymentMethod paymentMethod) {
+    private OrderResponse finalizeOrderAndDeductInventory(Order order, PaymentMethod paymentMethod, boolean releaseReserved) {
         order.setPaymentMethod(paymentMethod);
         order.setPaymentStatus(PaymentStatus.PAID);
         order.setStatus(OrderStatus.COMPLETED);
@@ -671,7 +687,7 @@ public class OrderServiceImpl implements OrderService {
             }
         }
 
-        deductInventoryForOrder(order);
+        deductInventoryForOrder(order, releaseReserved);
         processLoyaltyAndPromotion(order);
 
         Order updated = orderRepository.save(order);
@@ -706,6 +722,7 @@ public class OrderServiceImpl implements OrderService {
                 throw new BusinessException("Danh sách món ăn không được để trống.");
             }
             order = buildNewOrderEntity(tableId, tableNumber, staffId, orderType, note, items);
+            reserveInventoryForItems(order.getOrderCode(), order.getItems());
         }
 
         recalculateOrderTotalsForPayment(order, customerId, customerPhone, promotionCode, pointsToRedeem, staffId);
@@ -715,7 +732,7 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional
     public OrderResponse completeExternalPaidOrder(Order order, PaymentMethod paymentMethod, Payment paidPayment) {
-        finalizeOrderAndDeductInventory(order, paymentMethod);
+        finalizeOrderAndDeductInventory(order, paymentMethod, true);
         List<Payment> payments = paidPayment != null ? List.of(paidPayment) : Collections.emptyList();
         OrderResponse response = mapToOrderResponse(order, payments);
         publishOrderEvent(response);
@@ -744,9 +761,70 @@ public class OrderServiceImpl implements OrderService {
 
         // Lưu map trạng thái KDS cũ theo chữ ký món để không mất tiến độ bếp của các món giữ nguyên
         Map<String, Deque<OrderItem>> existingBySignature = new HashMap<>();
+        Map<String, DeductItemRequest> oldBomTemplate = new LinkedHashMap<>();
+        Map<String, Integer> oldBomQty = new LinkedHashMap<>();
         for (OrderItem oldItem : order.getItems()) {
             String sig = buildItemSignature(oldItem.getProductId(), oldItem.getVariantId(), oldItem.getModifierOptionIds(), oldItem.getNote());
             existingBySignature.computeIfAbsent(sig, k -> new ArrayDeque<>()).add(oldItem);
+
+            String bomKey = buildBomKey(oldItem.getProductId(), oldItem.getVariantId(), oldItem.getModifierOptionIds());
+            oldBomQty.merge(bomKey, oldItem.getQuantity(), Integer::sum);
+            oldBomTemplate.putIfAbsent(bomKey, DeductItemRequest.builder()
+                    .productId(oldItem.getProductId())
+                    .variantId(oldItem.getVariantId())
+                    .modifierOptionIds(oldItem.getModifierOptionIds() != null
+                            ? new HashSet<>(oldItem.getModifierOptionIds())
+                            : new HashSet<>())
+                    .quantity(0)
+                    .build());
+        }
+
+        Map<String, DeductItemRequest> newBomTemplate = new LinkedHashMap<>();
+        Map<String, Integer> newBomQty = new LinkedHashMap<>();
+        for (CreateOrderItemRequest itemReq : newItems) {
+            Long pId = resolveProductId(itemReq);
+            List<Long> modIds = itemReq.getModifierOptionIds() != null ? itemReq.getModifierOptionIds() : List.of();
+            String bomKey = buildBomKey(pId, itemReq.getVariantId(), modIds);
+            newBomQty.merge(bomKey, itemReq.getQuantity(), Integer::sum);
+            newBomTemplate.putIfAbsent(bomKey, DeductItemRequest.builder()
+                    .productId(pId)
+                    .variantId(itemReq.getVariantId())
+                    .modifierOptionIds(new HashSet<>(modIds))
+                    .quantity(0)
+                    .build());
+        }
+
+        List<DeductItemRequest> toReserve = new ArrayList<>();
+        List<DeductItemRequest> toRelease = new ArrayList<>();
+        Set<String> allBomKeys = new LinkedHashSet<>();
+        allBomKeys.addAll(oldBomQty.keySet());
+        allBomKeys.addAll(newBomQty.keySet());
+        for (String key : allBomKeys) {
+            int delta = newBomQty.getOrDefault(key, 0) - oldBomQty.getOrDefault(key, 0);
+            if (delta > 0) {
+                DeductItemRequest tpl = newBomTemplate.get(key);
+                toReserve.add(DeductItemRequest.builder()
+                        .productId(tpl.getProductId())
+                        .variantId(tpl.getVariantId())
+                        .modifierOptionIds(tpl.getModifierOptionIds())
+                        .quantity(delta)
+                        .build());
+            } else if (delta < 0) {
+                DeductItemRequest tpl = oldBomTemplate.get(key);
+                toRelease.add(DeductItemRequest.builder()
+                        .productId(tpl.getProductId())
+                        .variantId(tpl.getVariantId())
+                        .modifierOptionIds(tpl.getModifierOptionIds())
+                        .quantity(-delta)
+                        .build());
+            }
+        }
+
+        if (!toReserve.isEmpty()) {
+            callReserveInventory(order.getOrderCode(), toReserve);
+        }
+        if (!toRelease.isEmpty()) {
+            callReleaseInventory(order.getOrderCode(), toRelease);
         }
 
         order.getItems().clear();
@@ -932,6 +1010,7 @@ public class OrderServiceImpl implements OrderService {
         }
 
         BigDecimal addedSubtotal = BigDecimal.ZERO;
+        List<OrderItem> addedItems = new ArrayList<>();
 
         for (CreateOrderItemRequest itemReq : newItems) {
             BigDecimal modifierTotal = itemReq.getModifierTotal() != null ? itemReq.getModifierTotal() : BigDecimal.ZERO;
@@ -976,7 +1055,10 @@ public class OrderServiceImpl implements OrderService {
                     .build();
 
             order.addItem(orderItem);
+            addedItems.add(orderItem);
         }
+
+        reserveInventoryForItems(order.getOrderCode(), addedItems);
 
         BigDecimal newSubtotal = (order.getSubtotal() != null ? order.getSubtotal() : BigDecimal.ZERO).add(addedSubtotal);
         order.setSubtotal(newSubtotal);
@@ -1082,8 +1164,16 @@ public class OrderServiceImpl implements OrderService {
         Order order = orderRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng với ID: " + id));
 
+        if (order.getPaymentStatus() == PaymentStatus.PAID) {
+            throw new BusinessException("Không thể hủy đơn hàng đã thanh toán. Vui lòng sử dụng chức năng hoàn tiền.");
+        }
+
         if (order.getStatus() == OrderStatus.COMPLETED) {
             throw new BusinessException("Không thể hủy đơn hàng đã hoàn tất và thanh toán.");
+        }
+
+        if (order.getStatus() != OrderStatus.CANCELLED) {
+            releaseInventoryForItems(order.getOrderCode(), order.getItems());
         }
 
         order.setStatus(OrderStatus.CANCELLED);
@@ -1095,6 +1185,231 @@ public class OrderServiceImpl implements OrderService {
         Order saved = orderRepository.save(order);
         OrderResponse response = mapToOrderResponse(saved);
         publishOrderEvent(response);
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse transferTable(Long id, TransferTableRequest request) {
+        Order order = findActiveOrderOrThrow(id, "chuyển bàn");
+        String targetTable = request.getTargetTableNumber().trim();
+        if (targetTable.equals(order.getTableNumber())) {
+            throw new BusinessException("Bàn đích phải khác bàn hiện tại.");
+        }
+        ensureTableHasNoActiveOrder(targetTable);
+
+        order.setTableNumber(targetTable);
+        order.setTableId(null);
+
+        Order saved = orderRepository.save(order);
+        OrderResponse response = mapToOrderResponse(saved);
+        publishOrderEvent(response);
+        return response;
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse mergeOrders(Long sourceOrderId, MergeTableRequest request) {
+        Long targetOrderId = request.getTargetOrderId();
+        if (sourceOrderId.equals(targetOrderId)) {
+            throw new BusinessException("Không thể gộp đơn hàng vào chính nó.");
+        }
+
+        Order source = findActiveOrderOrThrow(sourceOrderId, "gộp bàn");
+        Order target = findActiveOrderOrThrow(targetOrderId, "gộp bàn");
+
+        boolean hasUnfinishedKitchenItem = false;
+        List<OrderItem> itemsToMove = new ArrayList<>(source.getItems());
+        source.getItems().clear();
+        for (OrderItem item : itemsToMove) {
+            if (item.getKdsStatus() == ItemKdsStatus.PENDING || item.getKdsStatus() == ItemKdsStatus.COOKING) {
+                hasUnfinishedKitchenItem = true;
+            }
+            target.addItem(item);
+        }
+
+        recalculateOrderTotals(target);
+        if (hasUnfinishedKitchenItem && (target.getStatus() == OrderStatus.READY || target.getStatus() == OrderStatus.SERVED)) {
+            target.setStatus(OrderStatus.PREPARING);
+        }
+
+        source.setStatus(OrderStatus.CANCELLED);
+        source.setCancelReason("Gộp sang bàn " + target.getTableNumber());
+        UserContext ctx = UserContextHolder.getContext();
+        source.setCancelledBy(ctx != null && ctx.getUsername() != null ? ctx.getUsername() : "Staff");
+        source.setSubtotal(BigDecimal.ZERO);
+        source.setDiscountAmount(BigDecimal.ZERO);
+        source.setPointsDiscountAmount(BigDecimal.ZERO);
+        source.setTotalAmount(BigDecimal.ZERO);
+
+        Order savedSource = orderRepository.save(source);
+        Order savedTarget = orderRepository.save(target);
+
+        publishOrderEvent(mapToOrderResponse(savedSource));
+        OrderResponse targetResponse = mapToOrderResponse(savedTarget);
+        publishOrderEvent(targetResponse);
+        return targetResponse;
+    }
+
+    @Override
+    @Transactional
+    public SplitOrderResponse splitOrder(Long sourceOrderId, SplitOrderRequest request) {
+        Order source = findActiveOrderOrThrow(sourceOrderId, "tách bàn");
+        String targetTable = request.getTargetTableNumber().trim();
+        if (targetTable.equals(source.getTableNumber())) {
+            throw new BusinessException("Bàn đích phải khác bàn hiện tại.");
+        }
+        ensureTableHasNoActiveOrder(targetTable);
+
+        Map<Long, OrderItem> sourceItemsById = source.getItems().stream()
+                .filter(item -> item.getId() != null)
+                .collect(Collectors.toMap(OrderItem::getId, item -> item, (a, b) -> a));
+
+        Map<Long, Integer> splitQuantities = new LinkedHashMap<>();
+        for (SplitOrderItemRequest itemReq : request.getItems()) {
+            Long itemId = itemReq.getOrderItemId();
+            if (splitQuantities.containsKey(itemId)) {
+                throw new BusinessException("Món ăn bị trùng lặp trong yêu cầu tách bàn (ID: " + itemId + ").");
+            }
+            OrderItem sourceItem = sourceItemsById.get(itemId);
+            if (sourceItem == null) {
+                throw new BusinessException("Không tìm thấy món ăn với ID " + itemId + " trong đơn hàng.");
+            }
+            int qty = itemReq.getQuantity();
+            if (qty < 1 || qty > sourceItem.getQuantity()) {
+                throw new BusinessException("Số lượng tách không hợp lệ cho món '" + sourceItem.getName() + "'.");
+            }
+            splitQuantities.put(itemId, qty);
+        }
+
+        int remainingUnits = 0;
+        for (OrderItem sourceItem : source.getItems()) {
+            int splitQty = sourceItem.getId() != null ? splitQuantities.getOrDefault(sourceItem.getId(), 0) : 0;
+            remainingUnits += (sourceItem.getQuantity() - splitQty);
+        }
+        if (remainingUnits <= 0) {
+            throw new BusinessException("Không thể tách toàn bộ món sang bàn mới. Vui lòng sử dụng chức năng Chuyển bàn.");
+        }
+
+        Order target = Order.builder()
+                .orderCode(generateOrderCode())
+                .tableNumber(targetTable)
+                .staffId(resolveStaffId(source.getStaffId()))
+                .orderType(OrderType.DINE_IN)
+                .status(source.getStatus())
+                .note(source.getNote())
+                .build();
+
+        List<OrderItem> itemsToRemoveFromSource = new ArrayList<>();
+        for (OrderItem sourceItem : source.getItems()) {
+            Integer splitQty = sourceItem.getId() != null ? splitQuantities.get(sourceItem.getId()) : null;
+            if (splitQty == null || splitQty <= 0) {
+                continue;
+            }
+            OrderItem splitItem = cloneOrderItemWithQuantity(sourceItem, splitQty);
+            target.addItem(splitItem);
+
+            int remainingQty = sourceItem.getQuantity() - splitQty;
+            if (remainingQty == 0) {
+                itemsToRemoveFromSource.add(sourceItem);
+            } else {
+                sourceItem.setQuantity(remainingQty);
+                sourceItem.setTotalPrice(calculateOrderItemTotal(sourceItem.getUnitPrice(), sourceItem.getModifierTotal(), remainingQty));
+            }
+        }
+        source.getItems().removeAll(itemsToRemoveFromSource);
+
+        recalculateOrderTotals(source);
+        recalculateOrderTotals(target);
+
+        Order savedSource = orderRepository.save(source);
+        Order savedTarget = orderRepository.save(target);
+
+        OrderResponse sourceResponse = mapToOrderResponse(savedSource);
+        OrderResponse targetResponse = mapToOrderResponse(savedTarget);
+        publishOrderEvent(sourceResponse);
+        publishOrderEvent(targetResponse);
+
+        return SplitOrderResponse.builder()
+                .sourceOrder(sourceResponse)
+                .targetOrder(targetResponse)
+                .build();
+    }
+
+    private Order findActiveOrderOrThrow(Long id, String actionLabel) {
+        Order order = orderRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng với ID: " + id));
+        if (order.getStatus() == OrderStatus.COMPLETED || order.getStatus() == OrderStatus.CANCELLED) {
+            throw new BusinessException("Không thể " + actionLabel + " cho đơn hàng đã hoàn tất hoặc đã bị hủy.");
+        }
+        return order;
+    }
+
+    private void ensureTableHasNoActiveOrder(String tableNumber) {
+        List<Order> activeOrders = orderRepository.findByTableNumberAndStatusNotIn(
+                tableNumber, List.of(OrderStatus.COMPLETED, OrderStatus.CANCELLED));
+        if (activeOrders != null && !activeOrders.isEmpty()) {
+            throw new BusinessException("Bàn " + tableNumber + " hiện đang có đơn hàng hoạt động.");
+        }
+    }
+
+    private OrderItem cloneOrderItemWithQuantity(OrderItem sourceItem, int quantity) {
+        BigDecimal unitPrice = sourceItem.getUnitPrice() != null ? sourceItem.getUnitPrice() : BigDecimal.ZERO;
+        BigDecimal modifierTotal = sourceItem.getModifierTotal() != null ? sourceItem.getModifierTotal() : BigDecimal.ZERO;
+        List<Long> modIds = sourceItem.getModifierOptionIds() != null
+                ? new ArrayList<>(sourceItem.getModifierOptionIds())
+                : new ArrayList<>();
+        return OrderItem.builder()
+                .productId(sourceItem.getProductId())
+                .variantId(sourceItem.getVariantId())
+                .modifierOptionIds(modIds)
+                .itemId(sourceItem.getItemId())
+                .name(sourceItem.getName())
+                .quantity(quantity)
+                .unitPrice(unitPrice)
+                .modifierTotal(modifierTotal)
+                .totalPrice(calculateOrderItemTotal(unitPrice, modifierTotal, quantity))
+                .toppings(sourceItem.getToppings())
+                .sweetness(sourceItem.getSweetness())
+                .note(sourceItem.getNote())
+                .kdsStatus(sourceItem.getKdsStatus() != null ? sourceItem.getKdsStatus() : ItemKdsStatus.PENDING)
+                .createdAt(sourceItem.getCreatedAt())
+                .build();
+    }
+
+    private BigDecimal calculateOrderItemTotal(BigDecimal unitPrice, BigDecimal modifierTotal, int quantity) {
+        BigDecimal safeUnit = unitPrice != null ? unitPrice : BigDecimal.ZERO;
+        BigDecimal safeMod = modifierTotal != null ? modifierTotal : BigDecimal.ZERO;
+        return safeUnit.add(safeMod).multiply(BigDecimal.valueOf(quantity));
+    }
+
+    private void recalculateOrderTotals(Order order) {
+        BigDecimal subtotal = BigDecimal.ZERO;
+        for (OrderItem item : order.getItems()) {
+            BigDecimal itemTotal = item.getTotalPrice() != null
+                    ? item.getTotalPrice()
+                    : calculateOrderItemTotal(item.getUnitPrice(), item.getModifierTotal(), item.getQuantity());
+            subtotal = subtotal.add(itemTotal);
+        }
+        order.setSubtotal(subtotal);
+
+        BigDecimal discountAmount = BigDecimal.ZERO;
+        if (order.getPromotion() != null) {
+            Promotion promotion = order.getPromotion();
+            BigDecimal calculated = subtotal.multiply(promotion.getDiscountPercent())
+                    .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP);
+            if (promotion.getMaxDiscountAmount() != null && calculated.compareTo(promotion.getMaxDiscountAmount()) > 0) {
+                calculated = promotion.getMaxDiscountAmount();
+            }
+            discountAmount = calculated;
+        }
+        order.setDiscountAmount(discountAmount);
+
+        BigDecimal pointsDiscount = order.getPointsDiscountAmount() != null ? order.getPointsDiscountAmount() : BigDecimal.ZERO;
+        BigDecimal totalAmount = subtotal.subtract(discountAmount).subtract(pointsDiscount);
+        if (totalAmount.compareTo(BigDecimal.ZERO) < 0) {
+            totalAmount = BigDecimal.ZERO;
+        }
+        order.setTotalAmount(totalAmount);
     }
 
     @Override
@@ -1261,34 +1576,116 @@ public class OrderServiceImpl implements OrderService {
         }
     }
 
+    private Long resolveProductId(CreateOrderItemRequest itemReq) {
+        if (itemReq.getProductId() != null) {
+            return itemReq.getProductId();
+        }
+        if (itemReq.getItemId() != null) {
+            try {
+                return Long.parseLong(itemReq.getItemId());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return null;
+    }
+
+    private String buildBomKey(Long productId, Long variantId, Collection<Long> modifierOptionIds) {
+        String mods = (modifierOptionIds == null || modifierOptionIds.isEmpty())
+                ? ""
+                : modifierOptionIds.stream().sorted().map(String::valueOf).collect(Collectors.joining(","));
+        return (productId != null ? productId : "null") + ":"
+                + (variantId != null ? variantId : "null") + ":"
+                + mods;
+    }
+
+    private List<DeductItemRequest> buildDeductItemRequests(List<OrderItem> items) {
+        if (items == null || items.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return items.stream()
+                .filter(item -> item.getProductId() != null)
+                .map(item -> DeductItemRequest.builder()
+                        .productId(item.getProductId())
+                        .variantId(item.getVariantId())
+                        .modifierOptionIds(item.getModifierOptionIds() != null
+                                ? new HashSet<>(item.getModifierOptionIds())
+                                : new HashSet<>())
+                        .quantity(item.getQuantity())
+                        .build())
+                .collect(Collectors.toList());
+    }
+
+    private void reserveInventoryForItems(String orderCode, List<OrderItem> items) {
+        List<DeductItemRequest> requests = buildDeductItemRequests(items);
+        if (!requests.isEmpty()) {
+            callReserveInventory(orderCode, requests);
+        }
+    }
+
+    private void releaseInventoryForItems(String orderCode, List<OrderItem> items) {
+        List<DeductItemRequest> requests = buildDeductItemRequests(items);
+        if (!requests.isEmpty()) {
+            callReleaseInventory(orderCode, requests);
+        }
+    }
+
+    private void callReserveInventory(String orderCode, List<DeductItemRequest> items) {
+        DeductInventoryRequest request = DeductInventoryRequest.builder()
+                .orderCode(orderCode)
+                .items(items)
+                .build();
+        try {
+            ApiResponse<DeductInventoryResponse> response = inventoryClient.reserveInventory(request);
+            log.info("Giữ chỗ tồn kho thành công cho đơn {}: {}", orderCode,
+                    response != null ? response.getMessage() : "OK");
+        } catch (FeignException e) {
+            String errorMsg = extractErrorMessage(e);
+            log.error("Không đủ tồn kho khi giữ chỗ cho đơn {}: {}", orderCode, errorMsg);
+            throw new BusinessException("Không thể đặt món: " + errorMsg, e);
+        } catch (Exception e) {
+            log.error("Lỗi không mong muốn khi giữ chỗ tồn kho cho đơn {}: {}", orderCode, e.getMessage());
+            throw new BusinessException("Lỗi kết nối tới Catalog & Inventory Service: " + e.getMessage(), e);
+        }
+    }
+
+    private void callReleaseInventory(String orderCode, List<DeductItemRequest> items) {
+        DeductInventoryRequest request = DeductInventoryRequest.builder()
+                .orderCode(orderCode)
+                .items(items)
+                .build();
+        try {
+            ApiResponse<DeductInventoryResponse> response = inventoryClient.releaseInventory(request);
+            log.info("Giải phóng giữ chỗ tồn kho thành công cho đơn {}: {}", orderCode,
+                    response != null ? response.getMessage() : "OK");
+        } catch (FeignException e) {
+            String errorMsg = extractErrorMessage(e);
+            log.warn("Không thể giải phóng giữ chỗ tồn kho cho đơn {}: {}", orderCode, errorMsg);
+        } catch (Exception e) {
+            log.warn("Lỗi kết nối khi giải phóng giữ chỗ tồn kho cho đơn {}: {}", orderCode, e.getMessage());
+        }
+    }
+
     /**
      * Thực hiện trừ kho tự động qua FeignClient gọi catalog-inventory-service
      */
-    private void deductInventoryForOrder(Order order) {
-        if (order.getItems() == null || order.getItems().isEmpty()) {
+    private void deductInventoryForOrder(Order order, boolean releaseReserved) {
+        List<DeductItemRequest> items = buildDeductItemRequests(order.getItems());
+        if (items.isEmpty()) {
             log.warn("Đơn hàng {} không có món ăn nào để trừ kho", order.getOrderCode());
             return;
         }
 
-        List<DeductItemRequest> items = order.getItems().stream().map(item -> DeductItemRequest.builder()
-                .productId(item.getProductId())
-                .variantId(item.getVariantId())
-                .modifierOptionIds(item.getModifierOptionIds() != null
-                        ? new HashSet<>(item.getModifierOptionIds())
-                        : new HashSet<>())
-                .quantity(item.getQuantity())
-                .build()).collect(Collectors.toList());
-
         DeductInventoryRequest deductRequest = DeductInventoryRequest.builder()
                 .orderCode(order.getOrderCode())
                 .items(items)
+                .releaseReserved(releaseReserved)
                 .build();
 
         try {
             log.info("Bắt đầu gọi API trừ kho cho đơn hàng {} với {} món ăn", order.getOrderCode(), items.size());
             ApiResponse<DeductInventoryResponse> response = inventoryClient.deductInventory(deductRequest);
             log.info("Trừ kho tự động thành công cho đơn hàng: {}. Phản hồi: {}", order.getOrderCode(),
-                    response.getMessage());
+                    response != null ? response.getMessage() : "OK");
         } catch (FeignException e) {
             String errorMsg = extractErrorMessage(e);
             log.error("Lỗi tồn kho khi trừ kho cho đơn {}: {}", order.getOrderCode(), errorMsg);

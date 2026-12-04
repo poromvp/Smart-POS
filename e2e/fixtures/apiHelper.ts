@@ -41,6 +41,7 @@ export interface OrderDto {
   discountAmount: number;
   pointsDiscountAmount: number;
   totalAmount: number;
+  cancelReason?: string | null;
   version?: number;
   paidAt?: string | null;
   cashReceived?: number | null;

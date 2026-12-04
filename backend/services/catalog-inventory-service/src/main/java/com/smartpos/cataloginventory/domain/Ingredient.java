@@ -30,6 +30,17 @@ public class Ingredient {
     @Builder.Default
     private BigDecimal currentStock = BigDecimal.ZERO;
 
+    @Column(name = "reserved_stock", nullable = false, precision = 12, scale = 3)
+    @Builder.Default
+    private BigDecimal reservedStock = BigDecimal.ZERO;
+
+    public BigDecimal getAvailableStock() {
+        BigDecimal current = currentStock != null ? currentStock : BigDecimal.ZERO;
+        BigDecimal reserved = reservedStock != null ? reservedStock : BigDecimal.ZERO;
+        BigDecimal available = current.subtract(reserved);
+        return available.compareTo(BigDecimal.ZERO) > 0 ? available : BigDecimal.ZERO;
+    }
+
     @Column(name = "min_threshold", nullable = false, precision = 12, scale = 3)
     @Builder.Default
     private BigDecimal minThreshold = BigDecimal.ZERO;
